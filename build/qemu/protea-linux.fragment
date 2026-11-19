@@ -11,3 +11,17 @@ CONFIG_BLK_DEV_RAM=y
 CONFIG_BLK_DEV_RAM_COUNT=16
 CONFIG_BLK_DEV_RAM_SIZE=131072
 CONFIG_ISO9660_FS=y
+# Mmino's audio stack needs a kernel-level sound driver - no amount of
+# userspace ALSA/GStreamer matters without this. QEMU's CI boot test
+# requests no virtual sound device, so this does not change what CI
+# exercises; it is for the real PC hardware this image is meant to run
+# on in December. Intel HD Audio (HDA) is the de facto standard
+# on-board audio controller across x86 desktops/laptops for the last
+# 15+ years (including AMD boards, which implement the same
+# HDA-compatible interface), almost always paired with a Realtek codec
+# chip - HDA_GENERIC is kept too as a fallback for other codec vendors.
+CONFIG_SOUND=y
+CONFIG_SND=y
+CONFIG_SND_HDA_INTEL=y
+CONFIG_SND_HDA_GENERIC=y
+CONFIG_SND_HDA_CODEC_REALTEK=y

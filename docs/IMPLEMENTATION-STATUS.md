@@ -27,6 +27,7 @@ This document records what is actually implemented in the repository. It deliber
 - Taskbar/start surface foundation.
 - Settings window with local identity/device/mode information.
 - Bundled apps: Notes, Calculator, a basic rich-text Documents editor (formatting is session-only, not yet persisted), and a basic Spreadsheet with single-operator formulas (`=A1+B2` style, no live dependency graph) - no AbiWord/Gnumeric/LibreOffice package exists for this Buildroot release, so these are native Rust+GTK4 apps rather than a packaged office suite. Office mode surfaces Documents/Spreadsheet as on-screen shortcuts.
+- Mmino (local music player): scans `~/Music`, plays via a GStreamer `playbin` element, using protea_core::mmino's existing tested PlaybackQueue/LocalLibrary state machine for play/pause/next/previous/repeat/shuffle. The Buildroot image now builds GStreamer 1.x + ALSA/OGG/Vorbis/Opus/MP3/FLAC/AAC plugins, and the kernel config adds Intel HD Audio + Realtek codec support for real PC hardware. **Unverified**: no QEMU boot or real-hardware test has exercised this audio path yet (QEMU's CI boot test requests no virtual sound device, and this was developed without a build/boot cycle at all) - this is the least-proven subsystem in the repository as of 2026-11-20.
 - Restart and shutdown controls using the underlying Linux power commands.
 - PC image now creates a dedicated unprivileged `protea` desktop account and launches the graphical shell outside the root account.
 - QEMU virtio networking with BusyBox DHCP startup support.

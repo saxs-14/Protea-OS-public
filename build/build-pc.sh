@@ -110,6 +110,30 @@ append_config "BR2_PACKAGE_LIBPNG" "y"
 # loading at all.
 append_config "BR2_PACKAGE_DEJAVU" "y"
 append_config "BR2_PACKAGE_FONTCONFIG" "y"
+# Mmino's audio stack. Verified against the real buildroot/buildroot tag
+# 2025.02.18 package/gstreamer1/*/Config.in (not "master" - see the
+# Mesa SWRAST/LLVMPIPE comment above for why that distinction matters
+# here too). The BASE/GOOD/BAD menuconfig symbols must each be enabled
+# before any of their own sub-options take effect - they gate their
+# children behind "if BR2_PACKAGE_GST1_PLUGINS_<SET>" blocks, so a
+# sub-option set without its parent is silently dropped by
+# olddefconfig. PLUGIN_ALSA is explicitly NOT the default (unlike
+# AUDIOCONVERT/PLAYBACK/AUDIORESAMPLE/VOLUME/TYPEFIND, which default y
+# once BASE is on) even though its own help text calls it "mandatory
+# for audio playback" - it is the actual ALSA output sink, and also
+# selects BR2_PACKAGE_ALSA_LIB + _MIXER/_PCM/_SEQ on its own, so no
+# separate alsa-lib line is needed here.
+append_config "BR2_PACKAGE_GSTREAMER1" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BASE" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_GOOD" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MPG123" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLAC" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BAD" "y"
+append_config "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_FAAD" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_GRUB2" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_INITRD" "y"

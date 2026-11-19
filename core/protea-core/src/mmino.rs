@@ -308,6 +308,19 @@ impl PlaybackQueue {
         self.current_track()
     }
 
+    /// Jumps directly to a track by index (e.g. the row a user clicked in
+    /// a track list), unlike next()/previous() which only move relative
+    /// to the current position.
+    pub fn jump_to(&mut self, index: usize) -> Option<&AudioTrack> {
+        if self.tracks.is_empty() {
+            return None;
+        }
+        self.current_index = Some(index.min(self.tracks.len() - 1));
+        self.position_secs = 0;
+        self.state = PlaybackState::Playing;
+        self.current_track()
+    }
+
     pub fn seek(&mut self, position_secs: u32) {
         if let Some(track) = self.current_track() {
             self.position_secs = position_secs.min(track.duration_secs);
@@ -645,6 +658,22 @@ mod tests {
         assert!(same.is_some());
         assert_eq!(same.unwrap().title, "Jerusalema");
         assert_eq!(queue.current_index(), Some(0));
+    }
+
+    #[test]
+    fn queue_jump_to() {
+        let mut queue = PlaybackQueue::new();
+        queue.load_tracks(sample_tracks(), Some(0));
+
+        let jumped = queue.jump_to(2);
+        assert!(jumped.is_some());
+        assert_eq!(jumped.unwrap().title, "Soweto Blues");
+        assert_eq!(queue.current_index(), Some(2));
+        assert_eq!(queue.state(), PlaybackState::Playing);
+
+        // Out-of-range index clamps to the last track rather than panicking.
+        let clamped = queue.jump_to(99);
+        assert_eq!(clamped.unwrap().title, "Soweto Blues");
     }
 
     #[test]
