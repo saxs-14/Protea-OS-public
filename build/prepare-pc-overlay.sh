@@ -194,6 +194,18 @@ chmod 0755 "${OVERLAY}/etc/init.d/S99protea"
 APPS_DIR="${OVERLAY}/usr/share/applications"
 mkdir -p "${APPS_DIR}"
 
+cat > "${APPS_DIR}/protea-files.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Files
+GenericName=File Manager
+Comment=Browse, rename, delete, copy and move files for Protea OS
+Exec=protea-desktop --app files
+Icon=system-file-manager
+Categories=System;FileTools;FileManager;
+Terminal=false
+EOF
+
 cat > "${APPS_DIR}/mmino.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
