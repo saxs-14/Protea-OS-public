@@ -60,6 +60,14 @@ fn main() -> glib::ExitCode {
                 open_calculator_window(app);
                 return;
             }
+            Some("documents") => {
+                open_document_window(app);
+                return;
+            }
+            Some("spreadsheet") => {
+                open_spreadsheet_window(app);
+                return;
+            }
             Some("mmino") => {
                 open_unavailable_app_notice(app, "Mmino", "music player");
                 return;
@@ -472,6 +480,31 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label)
     dev_panel.append(&dev_title);
     dev_panel.append(&Label::new(Some(&detect_network_status())));
 
+    // Office mode's "productivity-oriented widgets and shortcuts" (see
+    // docs/Protea-OS-Concept-Document.md) - same show/hide treatment as
+    // dev_panel, just for Office instead of Dev.
+    let office_panel = Box::new(Orientation::Vertical, 4);
+    office_panel.set_visible(state.mode == ProteaMode::Office);
+    let office_title = Label::new(Some("Productivity shortcuts"));
+    office_title.add_css_class("dim-label");
+    office_title.set_halign(gtk::Align::Start);
+    office_panel.append(&office_title);
+    let office_shortcuts = Box::new(Orientation::Horizontal, 8);
+    let documents_shortcut = Button::with_label("Documents");
+    let spreadsheet_shortcut = Button::with_label("Spreadsheet");
+    office_shortcuts.append(&documents_shortcut);
+    office_shortcuts.append(&spreadsheet_shortcut);
+    office_panel.append(&office_shortcuts);
+
+    let documents_app_stack = app_stack.clone();
+    documents_shortcut.connect_clicked(move |_| {
+        documents_app_stack.set_visible_child_name("documents");
+    });
+    let spreadsheet_app_stack = app_stack.clone();
+    spreadsheet_shortcut.connect_clicked(move |_| {
+        spreadsheet_app_stack.set_visible_child_name("spreadsheet");
+    });
+
     content.append(&title);
     content.append(&subtitle);
     content.append(&welcome);
@@ -479,6 +512,7 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label)
     content.append(&status);
     content.append(&identity);
     content.append(&settings_count);
+    content.append(&office_panel);
     content.append(&dev_panel);
     content.append(&modes);
     content.append(&start);
@@ -505,10 +539,10 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label)
         request_power_action("poweroff");
     });
 
-    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel);
-    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel);
-    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel);
-    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel);
+    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel, &office_panel);
+    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel, &office_panel);
+    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel, &office_panel);
+    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel, &office_panel);
 
     apply_mode_policy(state.mode);
 
@@ -518,12 +552,20 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label)
 /// Wires one mode's ToggleButton to switch Protea's active ProteaMode:
 /// saves it, re-applies the matching power profile, and refreshes every
 /// place the current mode is shown (the desktop status line, the
-/// taskbar's tray label, and the Dev-only diagnostics panel).
-fn wire_mode_button(button: &ToggleButton, mode: ProteaMode, status: &Label, tray_mode: &Label, dev_panel: &Box) {
+/// taskbar's tray label, and the Dev/Office-only panels).
+fn wire_mode_button(
+    button: &ToggleButton,
+    mode: ProteaMode,
+    status: &Label,
+    tray_mode: &Label,
+    dev_panel: &Box,
+    office_panel: &Box,
+) {
     let store = StateStore::new(state_path());
     let status = status.clone();
     let tray_mode = tray_mode.clone();
     let dev_panel = dev_panel.clone();
+    let office_panel = office_panel.clone();
     button.connect_toggled(move |button| {
         if button.is_active() {
             let mut current = load_or_initialize(&store);
@@ -538,6 +580,7 @@ fn wire_mode_button(button: &ToggleButton, mode: ProteaMode, status: &Label, tra
             ));
             tray_mode.set_text(&format!("{:?}", current.mode));
             dev_panel.set_visible(current.mode == ProteaMode::Dev);
+            office_panel.set_visible(current.mode == ProteaMode::Office);
         }
     });
 }
@@ -591,6 +634,20 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
         });
         app_stack.add_named(&calculator_page, Some("calculator"));
     }
+    {
+        let back_stack = app_stack.clone();
+        let document_page = build_document_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&document_page, Some("documents"));
+    }
+    {
+        let back_stack = app_stack.clone();
+        let spreadsheet_page = build_spreadsheet_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&spreadsheet_page, Some("spreadsheet"));
+    }
 
     app_stack.set_visible_child_name("desktop");
 
@@ -611,11 +668,13 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     // them" behaviour - instant, no process spawn, no window-manager
     // protocol needed since it's all one Stack in one process.
     let pinned = Box::new(Orientation::Horizontal, 4);
-    let pinned_apps: [(&str, &str); 4] = [
+    let pinned_apps: [(&str, &str); 6] = [
         ("Desktop", "desktop"),
         ("Settings", "settings"),
         ("Notes", "notes"),
         ("Calculator", "calculator"),
+        ("Documents", "documents"),
+        ("Spreadsheet", "spreadsheet"),
     ];
     for (label, target) in pinned_apps {
         let button = Button::with_label(label);
@@ -1016,6 +1075,8 @@ fn classify_internal_app(command: &[String]) -> Option<LauncherTarget> {
         "settings" => Some(LauncherTarget::InternalPage("settings")),
         "notes" => Some(LauncherTarget::InternalPage("notes")),
         "calculator" => Some(LauncherTarget::InternalPage("calculator")),
+        "documents" => Some(LauncherTarget::InternalPage("documents")),
+        "spreadsheet" => Some(LauncherTarget::InternalPage("spreadsheet")),
         "mmino" => Some(LauncherTarget::Unavailable("Mmino", "music player")),
         _ => None,
     }
@@ -1609,6 +1670,381 @@ fn open_calculator_window(app: &Application) {
     let page = build_calculator_page("Close", move || window_close.close());
     window.set_child(Some(&page));
     window.present();
+}
+
+fn document_path() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join(".local/share/protea/document.txt");
+    }
+    std::path::PathBuf::from(".protea/document.txt")
+}
+
+/// Documents' real content: a word-processor-lite TextView with
+/// Bold/Italic/Underline toggles applied live via GtkTextTag. There is
+/// no document-format library (ODF/DOCX) available for this image or
+/// in this dependency-light workspace, so formatting is session-only
+/// for now - save/load round-trips plain text, same as Notes, and
+/// loses bold/italic/underline on reopen. That's a real, disclosed v1
+/// limitation, not an oversight.
+fn build_document_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let path = document_path();
+
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Protea Documents"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let toolbar = Box::new(Orientation::Horizontal, 6);
+    let bold_button = ToggleButton::with_label("B");
+    let italic_button = ToggleButton::with_label("I");
+    let underline_button = ToggleButton::with_label("U");
+    toolbar.append(&bold_button);
+    toolbar.append(&italic_button);
+    toolbar.append(&underline_button);
+    root.append(&toolbar);
+
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_vexpand(true);
+    let text_view = gtk::TextView::new();
+    text_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    let buffer = text_view.buffer();
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    buffer.set_text(&existing);
+
+    let tag_table = buffer.tag_table();
+    let bold_tag = gtk::TextTag::builder().name("bold").weight(700).build();
+    tag_table.add(&bold_tag);
+    let italic_tag = gtk::TextTag::builder().name("italic").style(gtk::pango::Style::Italic).build();
+    tag_table.add(&italic_tag);
+    let underline_tag = gtk::TextTag::builder()
+        .name("underline")
+        .underline(gtk::pango::Underline::Single)
+        .build();
+    tag_table.add(&underline_tag);
+
+    for (button, tag) in [
+        (&bold_button, &bold_tag),
+        (&italic_button, &italic_tag),
+        (&underline_button, &underline_tag),
+    ] {
+        let buffer = buffer.clone();
+        let tag = tag.clone();
+        button.connect_toggled(move |button| {
+            if let Some((start, end)) = buffer.selection_bounds() {
+                if button.is_active() {
+                    buffer.apply_tag(&tag, &start, &end);
+                } else {
+                    buffer.remove_tag(&tag, &start, &end);
+                }
+            }
+        });
+    }
+
+    scroller.set_child(Some(&text_view));
+    root.append(&scroller);
+
+    let status = Label::new(Some(
+        "Formatting applies to the current selection and is not saved yet - only the text is.",
+    ));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    root.append(&status);
+
+    let actions = Box::new(Orientation::Horizontal, 8);
+    let save = Button::with_label("Save");
+    save.add_css_class("suggested-action");
+    let back = Button::with_label(back_label);
+    actions.append(&save);
+    actions.append(&back);
+    root.append(&actions);
+
+    let save_path = path.clone();
+    let save_buffer = buffer.clone();
+    let save_status = status.clone();
+    save.connect_clicked(move |_| {
+        let (start, end) = (save_buffer.start_iter(), save_buffer.end_iter());
+        let text = save_buffer.text(&start, &end, false);
+        if let Some(parent) = save_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::write(&save_path, text.as_str()) {
+            Ok(()) => save_status.set_text("Saved (text only; formatting is session-only)."),
+            Err(error) => save_status.set_text(&format!("Could not save: {error}")),
+        }
+    });
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Standalone `protea-desktop --app documents` debug entry point.
+fn open_document_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Protea Documents")
+        .default_width(560)
+        .default_height(600)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_document_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+type SpreadsheetGrid = Vec<Vec<gtk::Entry>>;
+const SPREADSHEET_COLS: usize = 8;
+const SPREADSHEET_ROWS: usize = 15;
+
+fn spreadsheet_path() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join(".local/share/protea/spreadsheet.csv");
+    }
+    std::path::PathBuf::from(".protea/spreadsheet.csv")
+}
+
+/// Spreadsheet's real content: a fixed 8x15 grid of plain Entry cells,
+/// saved/loaded as CSV. Formulas are supported but deliberately basic -
+/// `=A1+B2` style, one binary operator, evaluated once when Recalculate
+/// is pressed, reading the OTHER cell's current displayed text as a
+/// plain number. There is no live dependency graph: evaluating a
+/// formula replaces its own cell's text with the computed result (or
+/// "#ERR"), so a formula referencing another formula only resolves
+/// correctly if that other cell was already computed in an earlier
+/// pass/press. This is a real v1 limitation, chosen over a recursive
+/// dependency engine that could not be verified without running it.
+fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Protea Spreadsheet"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_vexpand(true);
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(2);
+    grid.set_column_spacing(2);
+
+    for col in 0..SPREADSHEET_COLS {
+        let letter = (b'A' + col as u8) as char;
+        let header = Label::new(Some(&letter.to_string()));
+        header.add_css_class("dim-label");
+        grid.attach(&header, (col + 1) as i32, 0, 1, 1);
+    }
+
+    let mut cells: SpreadsheetGrid = Vec::with_capacity(SPREADSHEET_ROWS);
+    for row in 0..SPREADSHEET_ROWS {
+        let row_header = Label::new(Some(&(row + 1).to_string()));
+        row_header.add_css_class("dim-label");
+        grid.attach(&row_header, 0, (row + 1) as i32, 1, 1);
+
+        let mut row_cells = Vec::with_capacity(SPREADSHEET_COLS);
+        for col in 0..SPREADSHEET_COLS {
+            let entry = gtk::Entry::new();
+            entry.set_width_chars(8);
+            grid.attach(&entry, (col + 1) as i32, (row + 1) as i32, 1, 1);
+            row_cells.push(entry);
+        }
+        cells.push(row_cells);
+    }
+
+    scroller.set_child(Some(&grid));
+    root.append(&scroller);
+
+    let status = Label::new(Some(
+        "Type a value, or a formula like =A1+B2. Press Recalculate to evaluate formulas.",
+    ));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    root.append(&status);
+
+    let load_path = spreadsheet_path();
+    if let Ok(text) = std::fs::read_to_string(&load_path) {
+        for (row, line) in text.lines().enumerate().take(SPREADSHEET_ROWS) {
+            let fields = csv_parse_line(line);
+            for (col, field) in fields.into_iter().enumerate().take(SPREADSHEET_COLS) {
+                cells[row][col].set_text(&field);
+            }
+        }
+    }
+
+    let actions = Box::new(Orientation::Horizontal, 8);
+    let recalculate = Button::with_label("Recalculate");
+    let save = Button::with_label("Save");
+    save.add_css_class("suggested-action");
+    let back = Button::with_label(back_label);
+    actions.append(&recalculate);
+    actions.append(&save);
+    actions.append(&back);
+    root.append(&actions);
+
+    let recalc_cells = cells.clone();
+    let recalc_status = status.clone();
+    recalculate.connect_clicked(move |_| {
+        let get_cell_value = |col: usize, row: usize| -> f64 {
+            recalc_cells
+                .get(row)
+                .and_then(|r| r.get(col))
+                .and_then(|entry| entry.text().trim().parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        let mut errors = 0;
+        for row in 0..SPREADSHEET_ROWS {
+            for col in 0..SPREADSHEET_COLS {
+                let current = recalc_cells[row][col].text().to_string();
+                if !current.trim().starts_with('=') {
+                    continue;
+                }
+                match evaluate_formula(current.trim(), get_cell_value) {
+                    Some(value) => recalc_cells[row][col].set_text(&format_number(value)),
+                    None => {
+                        recalc_cells[row][col].set_text("#ERR");
+                        errors += 1;
+                    }
+                }
+            }
+        }
+        recalc_status.set_text(if errors == 0 {
+            "Recalculated."
+        } else {
+            "Recalculated with one or more #ERR cells - check formula syntax and cell refs."
+        });
+    });
+
+    let save_cells = cells.clone();
+    let save_status = status.clone();
+    save.connect_clicked(move |_| {
+        let mut lines = Vec::with_capacity(SPREADSHEET_ROWS);
+        for row in 0..SPREADSHEET_ROWS {
+            let fields: Vec<String> = (0..SPREADSHEET_COLS)
+                .map(|col| csv_escape(&save_cells[row][col].text()))
+                .collect();
+            lines.push(fields.join(","));
+        }
+        let text = lines.join("\n");
+        let save_path = spreadsheet_path();
+        if let Some(parent) = save_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::write(&save_path, text) {
+            Ok(()) => save_status.set_text("Saved."),
+            Err(error) => save_status.set_text(&format!("Could not save: {error}")),
+        }
+    });
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Standalone `protea-desktop --app spreadsheet` debug entry point.
+fn open_spreadsheet_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Protea Spreadsheet")
+        .default_width(640)
+        .default_height(560)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_spreadsheet_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+/// Resolves an A1-style reference ("A1", "H15") to zero-based (col, row).
+fn resolve_cell_ref(reference: &str) -> Option<(usize, usize)> {
+    let mut chars = reference.chars();
+    let col_char = chars.next()?.to_ascii_uppercase();
+    if !col_char.is_ascii_uppercase() {
+        return None;
+    }
+    let col = (col_char as u8 - b'A') as usize;
+    let row_str: String = chars.collect();
+    let row: usize = row_str.parse().ok()?;
+    if row == 0 {
+        return None;
+    }
+    Some((col, row - 1))
+}
+
+fn cell_or_number(token: &str, get_cell_value: &impl Fn(usize, usize) -> f64) -> Option<f64> {
+    let token = token.trim();
+    if let Ok(number) = token.parse::<f64>() {
+        return Some(number);
+    }
+    let (col, row) = resolve_cell_ref(token)?;
+    Some(get_cell_value(col, row))
+}
+
+/// Evaluates one basic formula: `=<cell-or-number><op><cell-or-number>`
+/// or a single `=<cell-or-number>`, with `op` one of + - * /. See
+/// build_spreadsheet_page's doc comment for why this does not chase
+/// formula-to-formula references or support more than one operator.
+fn evaluate_formula(formula: &str, get_cell_value: impl Fn(usize, usize) -> f64) -> Option<f64> {
+    let expr = formula.strip_prefix('=')?.trim();
+    for op in ['+', '-', '*', '/'] {
+        if let Some(pos) = expr.find(op) {
+            let left = cell_or_number(&expr[..pos], &get_cell_value)?;
+            let right = cell_or_number(&expr[pos + 1..], &get_cell_value)?;
+            return match op {
+                '+' => Some(left + right),
+                '-' => Some(left - right),
+                '*' => Some(left * right),
+                '/' if right != 0.0 => Some(left / right),
+                _ => None,
+            };
+        }
+    }
+    cell_or_number(expr, &get_cell_value)
+}
+
+fn csv_escape(field: &str) -> String {
+    if field.contains(',') || field.contains('"') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+fn csv_parse_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    current.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else {
+            match ch {
+                '"' => in_quotes = true,
+                ',' => fields.push(std::mem::take(&mut current)),
+                _ => current.push(ch),
+            }
+        }
+    }
+    fields.push(current);
+    fields
 }
 
 fn calculator_handle_input(state: &CalculatorState, display: &Label, input: &str) {

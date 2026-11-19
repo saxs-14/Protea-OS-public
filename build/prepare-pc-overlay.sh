@@ -241,3 +241,33 @@ Icon=accessories-calculator
 Categories=Utility;Calculator;
 Terminal=false
 EOF
+
+# Office-suite apps: no AbiWord/Gnumeric/LibreOffice package exists for
+# this Buildroot release (checked against the pinned 2025.02.18 tag), so
+# these are small native Rust+GTK4 apps instead of a packaged suite.
+# Placeholder English names - no localized name has been chosen/verified
+# for these two yet, unlike the rest of docs/SOUTH-AFRICAN-ECOSYSTEM-
+# AND-MMINO-SPEC.md's app table.
+cat > "${APPS_DIR}/protea-documents.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Documents
+GenericName=Word Processor
+Comment=Basic rich-text document editor for Protea OS
+Exec=protea-desktop --app documents
+Icon=accessories-text-editor
+Categories=Office;WordProcessor;
+Terminal=false
+EOF
+
+cat > "${APPS_DIR}/protea-spreadsheet.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Spreadsheet
+GenericName=Spreadsheet
+Comment=Basic spreadsheet with simple formulas for Protea OS
+Exec=protea-desktop --app spreadsheet
+Icon=x-office-spreadsheet
+Categories=Office;Spreadsheet;
+Terminal=false
+EOF

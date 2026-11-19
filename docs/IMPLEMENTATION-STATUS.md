@@ -26,6 +26,7 @@ This document records what is actually implemented in the repository. It deliber
 - Application launch through discovered desktop entries.
 - Taskbar/start surface foundation.
 - Settings window with local identity/device/mode information.
+- Bundled apps: Notes, Calculator, a basic rich-text Documents editor (formatting is session-only, not yet persisted), and a basic Spreadsheet with single-operator formulas (`=A1+B2` style, no live dependency graph) - no AbiWord/Gnumeric/LibreOffice package exists for this Buildroot release, so these are native Rust+GTK4 apps rather than a packaged office suite. Office mode surfaces Documents/Spreadsheet as on-screen shortcuts.
 - Restart and shutdown controls using the underlying Linux power commands.
 - PC image now creates a dedicated unprivileged `protea` desktop account and launches the graphical shell outside the root account.
 - QEMU virtio networking with BusyBox DHCP startup support.
