@@ -206,6 +206,18 @@ Categories=System;FileTools;FileManager;
 Terminal=false
 EOF
 
+cat > "${APPS_DIR}/protea-calendar.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar
+Comment=Events and South African public holidays for Protea OS
+Exec=protea-desktop --app calendar
+Icon=x-office-calendar
+Categories=Office;Calendar;
+Terminal=false
+EOF
+
 cat > "${APPS_DIR}/mmino.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

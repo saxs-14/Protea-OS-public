@@ -86,6 +86,10 @@ fn main() -> glib::ExitCode {
                 open_files_window(app);
                 return;
             }
+            Some("calendar") => {
+                open_calendar_window(app);
+                return;
+            }
             _ => {}
         }
 
@@ -676,6 +680,13 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
         });
         app_stack.add_named(&files_page, Some("files"));
     }
+    {
+        let back_stack = app_stack.clone();
+        let calendar_page = build_calendar_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&calendar_page, Some("calendar"));
+    }
 
     app_stack.set_visible_child_name("desktop");
 
@@ -696,7 +707,7 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     // them" behaviour - instant, no process spawn, no window-manager
     // protocol needed since it's all one Stack in one process.
     let pinned = Box::new(Orientation::Horizontal, 4);
-    let pinned_apps: [(&str, &str); 8] = [
+    let pinned_apps: [(&str, &str); 9] = [
         ("Desktop", "desktop"),
         ("Files", "files"),
         ("Settings", "settings"),
@@ -704,6 +715,7 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
         ("Calculator", "calculator"),
         ("Documents", "documents"),
         ("Spreadsheet", "spreadsheet"),
+        ("Calendar", "calendar"),
         ("Mmino", "mmino"),
     ];
     for (label, target) in pinned_apps {
@@ -1104,6 +1116,7 @@ fn classify_internal_app(command: &[String]) -> Option<&'static str> {
         "spreadsheet" => Some("spreadsheet"),
         "mmino" => Some("mmino"),
         "files" => Some("files"),
+        "calendar" => Some("calendar"),
         _ => None,
     }
 }
@@ -2797,6 +2810,269 @@ fn open_files_window(app: &Application) {
 
     let window_close = window.clone();
     let page = build_files_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+fn calendar_events_path() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join(".local/share/protea/calendar.txt");
+    }
+    std::path::PathBuf::from(".protea/calendar.txt")
+}
+
+fn load_calendar_events() -> BTreeMap<String, Vec<String>> {
+    let mut events: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if let Ok(text) = std::fs::read_to_string(calendar_events_path()) {
+        for line in text.lines() {
+            if let Some((date, text)) = line.split_once('|') {
+                events.entry(date.to_string()).or_default().push(text.to_string());
+            }
+        }
+    }
+    events
+}
+
+fn save_calendar_events(events: &BTreeMap<String, Vec<String>>) -> std::io::Result<()> {
+    let mut lines = Vec::new();
+    for (date, items) in events {
+        for item in items {
+            lines.push(format!("{date}|{item}"));
+        }
+    }
+    let path = calendar_events_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, lines.join("\n"))
+}
+
+fn parse_date_key(key: &str) -> Option<(i32, i32, i32)> {
+    let mut parts = key.split('-');
+    let year: i32 = parts.next()?.parse().ok()?;
+    let month: i32 = parts.next()?.parse().ok()?;
+    let day: i32 = parts.next()?.parse().ok()?;
+    Some((year, month, day))
+}
+
+/// South Africa's fixed-date public holidays only (New Year's Day
+/// through Day of Goodwill). Good Friday and Family Day are excluded -
+/// both are calculated from Easter, and this deliberately does not
+/// include an Easter-date algorithm it cannot verify without running
+/// it. A disclosed v1 gap, not a silent one.
+fn sa_public_holiday(month: i32, day: i32) -> Option<&'static str> {
+    match (month, day) {
+        (1, 1) => Some("New Year's Day"),
+        (3, 21) => Some("Human Rights Day"),
+        (4, 27) => Some("Freedom Day"),
+        (5, 1) => Some("Workers' Day"),
+        (6, 16) => Some("Youth Day"),
+        (8, 9) => Some("National Women's Day"),
+        (9, 24) => Some("Heritage Day"),
+        (12, 16) => Some("Day of Reconciliation"),
+        (12, 25) => Some("Christmas Day"),
+        (12, 26) => Some("Day of Goodwill"),
+        _ => None,
+    }
+}
+
+/// Calendar's real content: a native gtk::Calendar for date selection,
+/// persisted events keyed by date, and a lookup against South Africa's
+/// fixed-date public holidays. No reminders/alerting (there is no
+/// background notification system in this image to surface them
+/// through), no time zones (this image has no timezone database
+/// configured - see current_datetime_string's comment, same limitation
+/// applies here), and no import/export format yet. Each is a disclosed
+/// v1 scope cut, not a silent gap.
+fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Calendar"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let calendar = gtk::Calendar::new();
+    root.append(&calendar);
+
+    let initial_date = calendar.date();
+    let selected_date: Rc<RefCell<String>> = Rc::new(RefCell::new(format!(
+        "{:04}-{:02}-{:02}",
+        initial_date.year(),
+        initial_date.month(),
+        initial_date.day_of_month()
+    )));
+
+    let holiday_label = Label::new(None);
+    holiday_label.add_css_class("dim-label");
+    holiday_label.set_visible(false);
+    root.append(&holiday_label);
+
+    let events: Rc<RefCell<BTreeMap<String, Vec<String>>>> = Rc::new(RefCell::new(load_calendar_events()));
+
+    let event_list = gtk::ListBox::new();
+    event_list.set_selection_mode(gtk::SelectionMode::Single);
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_min_content_height(140);
+    scroller.set_vexpand(true);
+    scroller.set_child(Some(&event_list));
+    root.append(&scroller);
+
+    let selected_event: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+
+    let status = Label::new(Some(
+        "SA public holidays shown are fixed-date only (no Good Friday/Family Day).",
+    ));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    root.append(&status);
+
+    let entry_row = Box::new(Orientation::Horizontal, 8);
+    let event_entry = gtk::Entry::new();
+    event_entry.set_placeholder_text(Some("New event for the selected date"));
+    event_entry.set_hexpand(true);
+    let add_button = Button::with_label("Add");
+    add_button.add_css_class("suggested-action");
+    let remove_button = Button::with_label("Remove");
+    entry_row.append(&event_entry);
+    entry_row.append(&add_button);
+    entry_row.append(&remove_button);
+    root.append(&entry_row);
+
+    let back = Button::with_label(back_label);
+    root.append(&back);
+
+    // Rebuilds the event list and holiday label for selected_date's
+    // current value. Must only run when no borrow on selected_date or
+    // events is still outstanding (it borrows both internally).
+    let refresh_events = {
+        let events = events.clone();
+        let selected_date = selected_date.clone();
+        let event_list = event_list.clone();
+        let holiday_label = holiday_label.clone();
+        let selected_event = selected_event.clone();
+        move || {
+            *selected_event.borrow_mut() = None;
+            let date = selected_date.borrow().clone();
+
+            while let Some(row) = event_list.row_at_index(0) {
+                event_list.remove(&row);
+            }
+            let items = events.borrow().get(&date).cloned().unwrap_or_default();
+            if items.is_empty() {
+                event_list.append(&Label::new(Some("No events for this date.")));
+            } else {
+                for item in items {
+                    let row_label = Label::new(Some(&item));
+                    row_label.set_halign(gtk::Align::Start);
+                    let row = gtk::ListBoxRow::new();
+                    row.set_child(Some(&row_label));
+                    row.set_widget_name(&item);
+                    event_list.append(&row);
+                }
+            }
+
+            match parse_date_key(&date).and_then(|(_, m, d)| sa_public_holiday(m, d)) {
+                Some(name) => {
+                    holiday_label.set_text(&format!("Public holiday: {name}"));
+                    holiday_label.set_visible(true);
+                }
+                None => holiday_label.set_visible(false),
+            }
+        }
+    };
+    refresh_events();
+
+    {
+        let selected_date = selected_date.clone();
+        let refresh_events = refresh_events.clone();
+        calendar.connect_day_selected(move |calendar| {
+            let date = calendar.date();
+            *selected_date.borrow_mut() = format!(
+                "{:04}-{:02}-{:02}",
+                date.year(), date.month(), date.day_of_month()
+            );
+            refresh_events();
+        });
+    }
+
+    {
+        let selected_event = selected_event.clone();
+        event_list.connect_row_selected(move |_, row| {
+            let Some(row) = row else {
+                *selected_event.borrow_mut() = None;
+                return;
+            };
+            let name = row.widget_name().to_string();
+            *selected_event.borrow_mut() = if name.is_empty() { None } else { Some(name) };
+        });
+    }
+
+    {
+        let events = events.clone();
+        let selected_date = selected_date.clone();
+        let event_entry = event_entry.clone();
+        let refresh_events = refresh_events.clone();
+        let status = status.clone();
+        add_button.connect_clicked(move |_| {
+            let text = event_entry.text().trim().to_string();
+            if text.is_empty() {
+                status.set_text("Enter an event description first.");
+                return;
+            }
+            let date = selected_date.borrow().clone();
+            events.borrow_mut().entry(date).or_default().push(text);
+            event_entry.set_text("");
+            refresh_events();
+            let snapshot = events.borrow().clone();
+            if let Err(error) = save_calendar_events(&snapshot) {
+                status.set_text(&format!("Could not save: {error}"));
+            }
+        });
+    }
+
+    {
+        let events = events.clone();
+        let selected_date = selected_date.clone();
+        let selected_event = selected_event.clone();
+        let refresh_events = refresh_events.clone();
+        let status = status.clone();
+        remove_button.connect_clicked(move |_| {
+            let Some(text) = selected_event.borrow().clone() else {
+                status.set_text("Select an event to remove first.");
+                return;
+            };
+            let date = selected_date.borrow().clone();
+            if let Some(items) = events.borrow_mut().get_mut(&date) {
+                items.retain(|item| item != &text);
+            }
+            refresh_events();
+            let snapshot = events.borrow().clone();
+            if let Err(error) = save_calendar_events(&snapshot) {
+                status.set_text(&format!("Could not save: {error}"));
+            }
+        });
+    }
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Standalone `protea-desktop --app calendar` debug entry point.
+fn open_calendar_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Calendar")
+        .default_width(420)
+        .default_height(620)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_calendar_page("Close", move || window_close.close());
     window.set_child(Some(&page));
     window.present();
 }
