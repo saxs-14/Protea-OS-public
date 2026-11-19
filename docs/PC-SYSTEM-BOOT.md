@@ -11,7 +11,7 @@ This document defines the real PC boot path currently being assembled.
 5. `protea-core` loads or creates the local Protea state.
 6. If DRM and the graphical components are available, Weston starts as the Wayland compositor.
 7. `protea-desktop` starts as the Protea desktop shell.
-8. The shell reads the shared Protea state and exposes Gaming/Office mode and application launching.
+8. The shell reads the shared Protea state and exposes Desktop/Office/Gaming/Dev mode and application launching.
 
 ## QEMU target
 

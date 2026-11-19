@@ -101,7 +101,7 @@ Initial progression:
 3. Desktop shell process
 4. Session startup integration
 5. Window/application integration
-6. Gaming/Office mode controller
+6. Desktop/Office/Gaming/Dev mode controller
 7. Bootable Linux image
 8. Hardware validation
 

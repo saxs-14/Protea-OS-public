@@ -106,8 +106,10 @@ Given this, Protea OS's actual innovation is **not** a from-scratch kernel or gr
 
 On the PC/laptop shell specifically, Protea OS would support switchable or auto-detected **modes**, each adjusting system behaviour and UI:
 
-- **Gaming mode** — prioritises GPU/CPU performance, suppresses non-essential notifications, may surface a lightweight performance overlay.
+- **Desktop mode** — the normal, general-purpose default: balanced performance, no suppressed notifications, background sync allowed.
 - **Office/productivity mode** — prioritises battery life and quiet thermals, surfaces productivity-oriented widgets and shortcuts.
+- **Gaming mode** — prioritises GPU/CPU performance, suppresses non-essential notifications, may surface a lightweight performance overlay.
+- **Dev mode** — prioritises performance (builds, local services) while still allowing background sync (package fetches); surfaces extra diagnostics (network status, device info) directly on the desktop instead of only in Settings.
 - Additional modes (creative work, presentation/TV-casting, etc.) could be added later.
 
 This concept is not unprecedented — Windows' "Game Mode" and gaming-laptop vendor software already do a version of this — the goal for Protea OS is to build it in natively and consistently across the shell, rather than as a bolted-on utility.

@@ -26,8 +26,13 @@ impl HardwareTier {
     }
 }
 
+/// Desktop is the normal, general-purpose default. Office trades
+/// performance for battery life. Gaming trades battery/background work
+/// for performance and fewer interruptions. Dev wants both performance
+/// (builds, local services) and background sync (package fetches), so it
+/// does not map onto either Office or Gaming on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProteaMode { Gaming, Office }
+pub enum ProteaMode { Desktop, Office, Gaming, Dev }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission { Storage, Network, Notifications, DeviceInformation, AccountData }
@@ -88,10 +93,10 @@ pub struct ModePolicy {
 impl ModePolicy {
     pub fn for_mode(mode: ProteaMode) -> Self {
         match mode {
-            ProteaMode::Gaming => Self {
-                suppress_nonessential_notifications: true,
-                allow_background_sync: false,
-                prefer_performance: true,
+            ProteaMode::Desktop => Self {
+                suppress_nonessential_notifications: false,
+                allow_background_sync: true,
+                prefer_performance: false,
                 prefer_battery: false,
             },
             ProteaMode::Office => Self {
@@ -99,6 +104,18 @@ impl ModePolicy {
                 allow_background_sync: true,
                 prefer_performance: false,
                 prefer_battery: true,
+            },
+            ProteaMode::Gaming => Self {
+                suppress_nonessential_notifications: true,
+                allow_background_sync: false,
+                prefer_performance: true,
+                prefer_battery: false,
+            },
+            ProteaMode::Dev => Self {
+                suppress_nonessential_notifications: true,
+                allow_background_sync: true,
+                prefer_performance: true,
+                prefer_battery: false,
             },
         }
     }
@@ -114,7 +131,7 @@ pub struct ProteaState {
 }
 impl ProteaState {
     pub fn new(device: DeviceProfile) -> Self {
-        Self { identity: None, settings: Settings::default(), permissions: PermissionSet::default(), device, mode: ProteaMode::Office }
+        Self { identity: None, settings: Settings::default(), permissions: PermissionSet::default(), device, mode: ProteaMode::Desktop }
     }
     pub fn set_identity(&mut self, identity: ProteaIdentity) { self.identity = Some(identity); }
     pub fn set_mode(&mut self, mode: ProteaMode) { self.mode = mode; }
@@ -160,12 +177,20 @@ mod tests {
         let office = ModePolicy::for_mode(ProteaMode::Office);
         assert!(office.prefer_battery);
         assert!(office.allow_background_sync);
+
+        let desktop = ModePolicy::for_mode(ProteaMode::Desktop);
+        assert!(!desktop.prefer_performance);
+        assert!(!desktop.prefer_battery);
+
+        let dev = ModePolicy::for_mode(ProteaMode::Dev);
+        assert!(dev.prefer_performance);
+        assert!(dev.allow_background_sync);
     }
 
     #[test]
-    fn state_starts_in_office_mode() {
+    fn state_starts_in_desktop_mode() {
         let state = ProteaState::new(DeviceProfile::new(DeviceClass::Pc, HardwareTier::Minimum, 2048, 32768, false, true));
-        assert_eq!(state.mode, ProteaMode::Office);
+        assert_eq!(state.mode, ProteaMode::Desktop);
         assert!(state.identity.is_none());
     }
 }

@@ -195,7 +195,13 @@ fn parse_tier(v: &str) -> Result<HardwareTier, StateStoreError> {
     match v { "Minimum" => Ok(HardwareTier::Minimum), "Recommended" => Ok(HardwareTier::Recommended), "Full" => Ok(HardwareTier::Full), _ => Err(invalid("hardware_tier")) }
 }
 fn parse_mode(v: &str) -> Result<ProteaMode, StateStoreError> {
-    match v { "Gaming" => Ok(ProteaMode::Gaming), "Office" => Ok(ProteaMode::Office), _ => Err(invalid("mode")) }
+    match v {
+        "Desktop" => Ok(ProteaMode::Desktop),
+        "Office" => Ok(ProteaMode::Office),
+        "Gaming" => Ok(ProteaMode::Gaming),
+        "Dev" => Ok(ProteaMode::Dev),
+        _ => Err(invalid("mode")),
+    }
 }
 fn parse_permission(v: &str) -> Result<crate::Permission, StateStoreError> {
     match v {

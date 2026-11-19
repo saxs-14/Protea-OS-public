@@ -228,6 +228,65 @@ fn build_pointer_cursor() -> gtk::gdk::Cursor {
     gtk::gdk::Cursor::from_texture(&texture, (SIZE / 2) as i32, (SIZE / 2) as i32, None)
 }
 
+/// Draws a simple abstract Protea-flower mark - a ring of petal circles
+/// around a core circle, in the same cream/coral palette as the rest of
+/// the UI (see apply_css). Plain Cairo arcs and solid fills only: no
+/// text, no image codec, nothing that depends on gdk-pixbuf/JPEG/PNG or
+/// Pango font shaping, which is exactly the class of dependency that
+/// crashed this image's first graphical boot before DejaVu/fontconfig
+/// and the JPEG/PNG codecs were added (see build/build-pc.sh). A plain
+/// DrawingArea + Cairo draw_func is the same primitive rendering path
+/// every other widget in this app already paints through.
+fn draw_protea_mark(cr: &gtk::cairo::Context, width: i32, height: i32) {
+    let size = width.min(height) as f64;
+    let cx = width as f64 / 2.0;
+    let cy = height as f64 / 2.0;
+    let center_radius = size * 0.16;
+    let petal_radius = size * 0.17;
+    let petal_distance = size * 0.30;
+    let petal_count = 6;
+
+    for i in 0..petal_count {
+        let angle = (i as f64) * std::f64::consts::TAU / (petal_count as f64) - std::f64::consts::FRAC_PI_2;
+        let px = cx + angle.cos() * petal_distance;
+        let py = cy + angle.sin() * petal_distance;
+        cr.arc(px, py, petal_radius, 0.0, std::f64::consts::TAU);
+        cr.set_source_rgba(0.7529, 0.2706, 0.2275, 0.88);
+        let _ = cr.fill();
+    }
+
+    cr.arc(cx, cy, center_radius, 0.0, std::f64::consts::TAU);
+    cr.set_source_rgba(0.9569, 0.9137, 0.7569, 1.0);
+    let _ = cr.fill();
+}
+
+/// Draws a ring of dots with one highlighted "active" dot - the loading
+/// screen's activity indicator. Deliberately NOT a GtkSpinner: Spinner's
+/// internal animation implementation was the source of a real crash on
+/// this image (repeated "g_object_ref: assertion G_IS_OBJECT (object)
+/// failed" criticals right after the window presented, then a fatal Gdk
+/// shared-memory error). This instead redraws plain Cairo arcs on a
+/// timer tick, the same safe, primitive path as draw_protea_mark above.
+fn draw_loading_ring(cr: &gtk::cairo::Context, width: i32, height: i32, active_index: usize) {
+    let size = width.min(height) as f64;
+    let cx = width as f64 / 2.0;
+    let cy = height as f64 / 2.0;
+    let ring_radius = size * 0.38;
+    let dot_count = 10;
+
+    for i in 0..dot_count {
+        let angle = (i as f64) * std::f64::consts::TAU / (dot_count as f64);
+        let x = cx + angle.cos() * ring_radius;
+        let y = cy + angle.sin() * ring_radius;
+        let is_active = i == active_index;
+        let dot_radius = if is_active { size * 0.09 } else { size * 0.05 };
+        let alpha = if is_active { 1.0 } else { 0.35 };
+        cr.arc(x, y, dot_radius, 0.0, std::f64::consts::TAU);
+        cr.set_source_rgba(0.9569, 0.9137, 0.7569, alpha);
+        let _ = cr.fill();
+    }
+}
+
 fn build_splash_page() -> (Box, glib::SourceId) {
     let page = Box::new(Orientation::Vertical, 0);
     page.add_css_class("protea-splash");
@@ -240,38 +299,62 @@ fn build_splash_page() -> (Box, glib::SourceId) {
     centered.set_hexpand(true);
     centered.set_vexpand(true);
 
-    let logo = Label::new(Some("PROTEA"));
-    logo.add_css_class("protea-logo");
+    let logo_area = gtk::DrawingArea::new();
+    logo_area.set_size_request(96, 96);
+    logo_area.set_halign(gtk::Align::Center);
+    logo_area.set_draw_func(move |_area, cr, width, height| {
+        draw_protea_mark(cr, width, height);
+    });
+
+    let wordmark = Label::new(Some("PROTEA"));
+    wordmark.add_css_class("protea-logo");
     let tagline = Label::new(Some("One identity. One system. Adaptive everywhere."));
     tagline.add_css_class("dim-label");
 
-    // A pulsing ProgressBar rather than a GtkSpinner: Spinner's internal
-    // animation implementation was the source of a real crash on this
-    // image (repeated "g_object_ref: assertion G_IS_OBJECT (object) failed"
-    // criticals immediately after the window presented, then a fatal Gdk
-    // shared-memory error). ProgressBar is a plain CSS-drawn rectangle with
-    // no equivalent internal machinery.
-    let progress = gtk::ProgressBar::new();
-    progress.set_show_text(false);
-    progress.set_width_request(220);
-    progress.set_halign(gtk::Align::Center);
-    let pulse_timer = {
-        let progress = progress.clone();
-        glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-            progress.pulse();
+    let ring_area = gtk::DrawingArea::new();
+    ring_area.set_size_request(56, 56);
+    ring_area.set_halign(gtk::Align::Center);
+    let ring_index: Rc<RefCell<usize>> = Rc::new(RefCell::new(0));
+    {
+        let ring_index = ring_index.clone();
+        ring_area.set_draw_func(move |_area, cr, width, height| {
+            draw_loading_ring(cr, width, height, *ring_index.borrow());
+        });
+    }
+
+    let status = Label::new(Some("Starting Protea"));
+    status.add_css_class("dim-label");
+
+    const RING_STEPS: usize = 10;
+    let ring_timer = {
+        let ring_area = ring_area.clone();
+        let ring_index = ring_index.clone();
+        let status = status.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(90), move || {
+            let step = {
+                let mut idx = ring_index.borrow_mut();
+                *idx = (*idx + 1) % RING_STEPS;
+                *idx
+            };
+            ring_area.queue_draw();
+            // Trailing dots advance on a slower beat than the ring itself
+            // rotates, so the status line still reads as "working" rather
+            // than flickering on every tick.
+            if step % 3 == 0 {
+                let dots = ".".repeat((step / 3) % 4);
+                status.set_text(&format!("Starting Protea{dots}"));
+            }
             glib::ControlFlow::Continue
         })
     };
 
-    let status = Label::new(Some("Starting Protea..."));
-    status.add_css_class("dim-label");
-
-    centered.append(&logo);
+    centered.append(&logo_area);
+    centered.append(&wordmark);
     centered.append(&tagline);
-    centered.append(&progress);
+    centered.append(&ring_area);
     centered.append(&status);
     page.append(&centered);
-    (page, pulse_timer)
+    (page, ring_timer)
 }
 
 fn build_lock_page(state: &ProteaState) -> (Box, Button) {
@@ -318,7 +401,7 @@ fn build_lock_page(state: &ProteaState) -> (Box, Button) {
     (page, sign_in_button)
 }
 
-fn build_desktop_page(app_stack: &Stack, state: &ProteaState) -> (Box, Button) {
+fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label) -> (Box, Button) {
     let content = Box::new(Orientation::Vertical, 18);
     content.set_vexpand(true);
     content.set_margin_top(32);
@@ -348,15 +431,23 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState) -> (Box, Button) {
     let start = Button::with_label("Start");
     start.add_css_class("suggested-action");
 
-    let gaming = ToggleButton::with_label("Gaming");
-    gaming.set_active(state.mode == ProteaMode::Gaming);
+    let desktop_mode = ToggleButton::with_label("Desktop");
+    desktop_mode.set_active(state.mode == ProteaMode::Desktop);
     let office = ToggleButton::with_label("Office");
     office.set_active(state.mode == ProteaMode::Office);
-    gaming.set_group(Some(&office));
+    let gaming = ToggleButton::with_label("Gaming");
+    gaming.set_active(state.mode == ProteaMode::Gaming);
+    let dev = ToggleButton::with_label("Dev");
+    dev.set_active(state.mode == ProteaMode::Dev);
+    office.set_group(Some(&desktop_mode));
+    gaming.set_group(Some(&desktop_mode));
+    dev.set_group(Some(&desktop_mode));
 
     let modes = Box::new(Orientation::Horizontal, 8);
-    modes.append(&gaming);
+    modes.append(&desktop_mode);
     modes.append(&office);
+    modes.append(&gaming);
+    modes.append(&dev);
 
     let identity = Label::new(Some(
         &state.identity
@@ -371,6 +462,16 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState) -> (Box, Button) {
 
     let separator = Separator::new(Orientation::Horizontal);
 
+    // Only meaningful in Dev mode - visibility is toggled alongside the
+    // mode buttons in wire_mode_button, not left as a permanent fixture.
+    let dev_panel = Box::new(Orientation::Vertical, 4);
+    dev_panel.set_visible(state.mode == ProteaMode::Dev);
+    let dev_title = Label::new(Some("Developer diagnostics"));
+    dev_title.add_css_class("dim-label");
+    dev_title.set_halign(gtk::Align::Start);
+    dev_panel.append(&dev_title);
+    dev_panel.append(&Label::new(Some(&detect_network_status())));
+
     content.append(&title);
     content.append(&subtitle);
     content.append(&welcome);
@@ -378,6 +479,7 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState) -> (Box, Button) {
     content.append(&status);
     content.append(&identity);
     content.append(&settings_count);
+    content.append(&dev_panel);
     content.append(&modes);
     content.append(&start);
 
@@ -403,39 +505,41 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState) -> (Box, Button) {
         request_power_action("poweroff");
     });
 
-    let store_gaming = StateStore::new(state_path());
-    let status_gaming = status.clone();
-    gaming.connect_toggled(move |button| {
-        if button.is_active() {
-            let mut current = load_or_initialize(&store_gaming);
-            current.set_mode(ProteaMode::Gaming);
-            let _ = store_gaming.save(&current);
-            apply_mode_policy(current.mode);
-            status_gaming.set_text(&format!(
-                "Device: {:?}  •  Tier: {:?}  •  Mode: Gaming",
-                current.device.class, current.device.tier
-            ));
-        }
-    });
-
-    let store_office = StateStore::new(state_path());
-    let status_office = status.clone();
-    office.connect_toggled(move |button| {
-        if button.is_active() {
-            let mut current = load_or_initialize(&store_office);
-            current.set_mode(ProteaMode::Office);
-            let _ = store_office.save(&current);
-            apply_mode_policy(current.mode);
-            status_office.set_text(&format!(
-                "Device: {:?}  •  Tier: {:?}  •  Mode: Office",
-                current.device.class, current.device.tier
-            ));
-        }
-    });
+    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel);
+    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel);
+    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel);
+    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel);
 
     apply_mode_policy(state.mode);
 
     (content, start)
+}
+
+/// Wires one mode's ToggleButton to switch Protea's active ProteaMode:
+/// saves it, re-applies the matching power profile, and refreshes every
+/// place the current mode is shown (the desktop status line, the
+/// taskbar's tray label, and the Dev-only diagnostics panel).
+fn wire_mode_button(button: &ToggleButton, mode: ProteaMode, status: &Label, tray_mode: &Label, dev_panel: &Box) {
+    let store = StateStore::new(state_path());
+    let status = status.clone();
+    let tray_mode = tray_mode.clone();
+    let dev_panel = dev_panel.clone();
+    button.connect_toggled(move |button| {
+        if button.is_active() {
+            let mut current = load_or_initialize(&store);
+            current.set_mode(mode);
+            let _ = store.save(&current);
+            apply_mode_policy(current.mode);
+            status.set_text(&format!(
+                "Device: {:?}  •  Tier: {:?}  •  RAM: {} MB  •  Storage: {} MB  •  GPU: {}  •  Battery: {}  •  Mode: {:?}",
+                current.device.class, current.device.tier, current.device.memory_mb, current.device.storage_mb,
+                if current.device.has_gpu { "yes" } else { "no" },
+                if current.device.has_battery { "yes" } else { "no" }, current.mode
+            ));
+            tray_mode.set_text(&format!("{:?}", current.mode));
+            dev_panel.set_visible(current.mode == ProteaMode::Dev);
+        }
+    });
 }
 
 /// The persistent, Windows-like shell shown after sign-in: an inner Stack
@@ -459,7 +563,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     app_stack.set_transition_type(StackTransitionType::Crossfade);
     app_stack.set_transition_duration(250);
 
-    let (desktop_page, desktop_start_button) = build_desktop_page(&app_stack, state);
+    // Built now (not where it's placed in the tray below) so
+    // build_desktop_page can wire the mode buttons to keep it live.
+    let tray_mode = Label::new(Some(&format!("{:?}", state.mode)));
+
+    let (desktop_page, desktop_start_button) = build_desktop_page(&app_stack, state, &tray_mode);
     app_stack.add_named(&desktop_page, Some("desktop"));
 
     {
@@ -540,7 +648,6 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     }
 
     let tray = Box::new(Orientation::Horizontal, 10);
-    let tray_mode = Label::new(Some(&format!("{:?}", state.mode)));
     tray.append(&tray_mode);
     if state.device.has_battery {
         tray.append(&Label::new(Some("Battery")));
@@ -1621,8 +1728,10 @@ fn request_power_action(action: &str) {
 
 fn apply_mode_policy(mode: ProteaMode) {
     let profile = match mode {
+        ProteaMode::Desktop => "balanced",
+        ProteaMode::Office => "power-saver",
         ProteaMode::Gaming => "performance",
-        ProteaMode::Office => "balanced",
+        ProteaMode::Dev => "performance",
     };
 
     let result = std::process::Command::new("powerprofilesctl")

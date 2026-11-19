@@ -28,7 +28,7 @@ fn new_state() -> ProteaState {
     state.permissions.grant(Permission::DeviceInformation);
     state.permissions.grant(Permission::Network);
     state.settings.set("theme", "coral");
-    state.set_mode(ProteaMode::Office);
+    state.set_mode(ProteaMode::Desktop);
     state
 }
 
@@ -66,14 +66,16 @@ fn main() {
                 println!("{permission:?}={}", state.permissions.is_granted(permission));
             }
         }
-        "gaming" => set_mode(&store, &mut state, ProteaMode::Gaming),
+        "desktop" => set_mode(&store, &mut state, ProteaMode::Desktop),
         "office" => set_mode(&store, &mut state, ProteaMode::Office),
+        "gaming" => set_mode(&store, &mut state, ProteaMode::Gaming),
+        "dev" => set_mode(&store, &mut state, ProteaMode::Dev),
         "mmino" => {
             let sub = env::args().nth(2).unwrap_or_else(|| "status".into());
             print_mmino_status(sub.as_str());
         }
         "help" | "--help" | "-h" => {
-            println!("Protea core commands: status | settings | permissions | gaming | office | mmino");
+            println!("Protea core commands: status | settings | permissions | desktop | office | gaming | dev | mmino");
         }
         other => {
             eprintln!("Unknown command: {other}");

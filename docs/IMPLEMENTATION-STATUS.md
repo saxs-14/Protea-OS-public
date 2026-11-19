@@ -10,7 +10,7 @@ This document records what is actually implemented in the repository. It deliber
 - Hardware tiers: Minimum, Recommended, Full.
 - Local identity model.
 - Settings and local permissions.
-- Gaming and Office mode contracts.
+- Desktop, Office, Gaming, and Dev mode contracts.
 - Versioned local state format.
 - Atomic state-file replacement.
 - Unix state-file permissions set to 0600 when saved.
@@ -20,7 +20,7 @@ This document records what is actually implemented in the repository. It deliber
 - GTK4 desktop executable.
 - Real local state loading and saving.
 - Hardware detection for RAM, root filesystem storage, DRM GPU presence, and battery presence.
-- Gaming/Office mode controls.
+- Desktop/Office/Gaming/Dev mode controls, including a live taskbar mode indicator and Dev-only on-screen diagnostics.
 - Best-effort Linux power-profile switching through powerprofilesctl.
 - Application discovery from standard .desktop application directories.
 - Application launch through discovered desktop entries.
@@ -131,7 +131,7 @@ Protea OS should only be called a completed release after a release candidate ca
 2. Start the Protea session automatically.
 3. Persist identity and settings across reboot.
 4. Launch applications.
-5. Switch Gaming/Office modes and apply documented system policies.
+5. Switch between the shell's supported modes and apply documented system policies.
 6. Handle networking, audio, display, storage and power correctly on supported hardware.
 7. Update and recover safely.
 8. Protect local user data and privileged operations.

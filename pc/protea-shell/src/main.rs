@@ -39,12 +39,20 @@ fn main() {
         match line.trim() {
             "help" => print_help(),
             "status" => print_status(&state),
-            "gaming" => {
-                state.set_mode(ProteaMode::Gaming);
+            "desktop" => {
+                state.set_mode(ProteaMode::Desktop);
                 save(&store, &state);
             }
             "office" => {
                 state.set_mode(ProteaMode::Office);
+                save(&store, &state);
+            }
+            "gaming" => {
+                state.set_mode(ProteaMode::Gaming);
+                save(&store, &state);
+            }
+            "dev" => {
+                state.set_mode(ProteaMode::Dev);
                 save(&store, &state);
             }
             "permissions" => print_permissions(&state),
@@ -112,8 +120,10 @@ fn print_help() {
     println!("status       show device and Protea state");
     println!("settings     show persisted settings");
     println!("permissions  show permissions");
-    println!("gaming       switch to Gaming mode");
+    println!("desktop      switch to Desktop mode");
     println!("office       switch to Office mode");
+    println!("gaming       switch to Gaming mode");
+    println!("dev          switch to Dev mode");
     println!("mmino        show Mmino music platform status");
     println!("quit         exit shell");
 }
