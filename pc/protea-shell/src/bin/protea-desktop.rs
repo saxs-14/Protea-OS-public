@@ -672,11 +672,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     // the message in the notification centre's history. D-Bus
     // notifications from other apps record themselves separately, so
     // they take display_toast to avoid being recorded twice.
-    let display_toast: Rc<dyn Fn(&str)> = {
+    let display_toast: DisplayToast = {
         let toast_label = toast_label.clone();
         let toast_revealer = toast_revealer.clone();
         let toast_hide_timer = toast_hide_timer.clone();
-        Rc::new(move |message: &str| {
+        Rc::new(move |message: &str, duration_ms: u64| {
             toast_label.set_text(message);
             toast_revealer.set_reveal_child(true);
             if let Some(previous) = toast_hide_timer.borrow_mut().take() {
@@ -684,7 +684,7 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
             }
             let toast_revealer = toast_revealer.clone();
             let toast_hide_timer_for_tick = toast_hide_timer.clone();
-            let source = glib::timeout_add_local(std::time::Duration::from_millis(3000), move || {
+            let source = glib::timeout_add_local(std::time::Duration::from_millis(duration_ms), move || {
                 toast_revealer.set_reveal_child(false);
                 *toast_hide_timer_for_tick.borrow_mut() = None;
                 glib::ControlFlow::Break
@@ -693,16 +693,18 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
         })
     };
 
-    let (alerts_button, record_notification) = build_notification_center();
+    let notification_center = NotificationCenter::new();
+    let alerts_button = notification_center.button.clone();
     let show_toast: Rc<dyn Fn(&str)> = {
         let display_toast = display_toast.clone();
-        let record_notification = record_notification.clone();
+        let notification_center = notification_center.clone();
         Rc::new(move |message: &str| {
-            display_toast(message);
-            record_notification("Protea", message, "");
+            display_toast(message, TOAST_DEFAULT_MS);
+            notification_center.record(NotificationEntry::simple("Protea", message));
         })
     };
-    start_notification_server(display_toast.clone(), record_notification.clone());
+    start_notification_server(display_toast.clone(), notification_center.clone());
+    start_calendar_reminders(notification_center.clone(), display_toast.clone());
 
     let app_stack = Stack::new();
     app_stack.set_hexpand(true);
@@ -846,7 +848,14 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
         });
         pinned.append(&button);
     }
-    taskbar.append(&pinned);
+    // Same reason as app_scroller: the pinned row scrolls sideways on
+    // narrow screens instead of widening the window past the display.
+    let pinned_scroller = gtk::ScrolledWindow::new();
+    pinned_scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    pinned_scroller.set_propagate_natural_width(true);
+    pinned_scroller.set_hexpand(true);
+    pinned_scroller.set_child(Some(&pinned));
+    taskbar.append(&pinned_scroller);
 
     let running_box = Box::new(Orientation::Horizontal, 6);
     running_box.set_hexpand(true);
@@ -906,7 +915,19 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     revealer.set_child(Some(&taskbar));
     revealer.set_valign(gtk::Align::End);
 
-    page.append(&app_stack);
+    // The shell must never ask for more space than the screen has.
+    // Weston kills a fullscreen client whose surface is larger than the
+    // configured fullscreen size (Wayland "Error 71 (Protocol error)"),
+    // which is exactly how the QEMU boot test started failing once the
+    // desktop page and pinned taskbar row grew past the 1280x800 test
+    // display - and old PCs at 1366x768 or 1024x768 would hit it sooner.
+    // A ScrolledWindow's minimum size is tiny regardless of its content,
+    // so app pages scroll instead of forcing the window bigger.
+    let app_scroller = gtk::ScrolledWindow::new();
+    app_scroller.set_hexpand(true);
+    app_scroller.set_vexpand(true);
+    app_scroller.set_child(Some(&app_stack));
+    page.append(&app_scroller);
     page.append(&revealer);
 
     install_taskbar_auto_hide(&page, &revealer);
@@ -1019,7 +1040,7 @@ fn install_taskbar_auto_hide(page: &Box, revealer: &Revealer) {
 /// zone we have not actually configured.
 fn current_datetime_string() -> String {
     std::process::Command::new("date")
-        .arg("+%A, %d %B %Y  —  %H:%M:%S")
+        .arg("+%a %d %b %Y  %H:%M:%S")
         .output()
         .ok()
         .filter(|output| output.status.success())
@@ -1088,8 +1109,48 @@ fn notify(status: &Label, show_toast: &dyn Fn(&str), message: &str, essential: b
     }
 }
 
-/// Records one entry in the notification centre: (app name, summary, body).
-type RecordNotification = Rc<dyn Fn(&str, &str, &str)>;
+/// One entry in the notification centre.
+struct NotificationEntry {
+    /// The D-Bus notification id, for entries posted over the bus - lets
+    /// a later Notify with replaces_id swap the entry in place and
+    /// CloseNotification remove it. None for Protea-internal entries.
+    id: Option<u32>,
+    app: String,
+    summary: String,
+    body: String,
+    /// (action key, button label) pairs from the sender. The spec's
+    /// special "default" key (activate the notification itself) has no
+    /// button of its own here.
+    actions: Vec<(String, String)>,
+    /// Called with the action key when one of the action buttons is used.
+    on_action: Option<Rc<dyn Fn(&str)>>,
+    /// Called once when the entry leaves the centre (Dismiss, Clear all,
+    /// an action, or being pushed out by the history limit).
+    on_closed: Option<Rc<dyn Fn()>>,
+}
+
+impl NotificationEntry {
+    /// A Protea-internal entry: no actions, nobody to tell when it closes.
+    fn simple(app: &str, summary: &str) -> Self {
+        NotificationEntry {
+            id: None,
+            app: app.to_string(),
+            summary: summary.to_string(),
+            body: String::new(),
+            actions: Vec::new(),
+            on_action: None,
+            on_closed: None,
+        }
+    }
+}
+
+/// Shows the toast banner with a message for the given number of ms.
+type DisplayToast = Rc<dyn Fn(&str, u64)>;
+
+/// Default toast duration, and the cap applied to a sender's own
+/// expire_timeout so a notification can't pin the banner on screen.
+const TOAST_DEFAULT_MS: u64 = 3000;
+const TOAST_MAX_MS: u64 = 10_000;
 
 /// Oldest entries beyond this are dropped from the centre.
 const NOTIFICATION_HISTORY_LIMIT: usize = 50;
@@ -1097,6 +1158,10 @@ const NOTIFICATION_HISTORY_LIMIT: usize = 50;
 const NOTIFICATIONS_BUS_NAME: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_OBJECT_PATH: &str = "/org/freedesktop/Notifications";
 const NOTIFICATIONS_INTERFACE: &str = "org.freedesktop.Notifications";
+
+/// NotificationClosed reasons from the Desktop Notifications spec.
+const CLOSED_DISMISSED_BY_USER: u32 = 2;
+const CLOSED_BY_CALL: u32 = 3;
 
 /// Introspection data for the freedesktop Desktop Notifications spec
 /// (version 1.2) - the interface libnotify/notify-send, GLib's
@@ -1138,126 +1203,250 @@ const NOTIFICATIONS_INTROSPECTION_XML: &str = r#"<node>
   </interface>
 </node>"#;
 
-/// Taskbar "Alerts" button plus its popover: the notification centre.
-/// Newest first, capped at NOTIFICATION_HISTORY_LIMIT, with an unread
-/// count on the button that resets when the centre is opened. History
-/// is in-memory only (cleared on restart). A plain Button + Popover
-/// rather than gtk::MenuButton, because MenuButton adds a themed arrow
-/// icon next to its label, and icon-theme lookups are one of the paths
-/// avoided throughout this shell.
-fn build_notification_center() -> (Button, RecordNotification) {
-    let button = Button::with_label("Alerts");
+/// One row currently shown in the notification centre.
+struct NotificationRow {
+    widget: Box,
+    id: Option<u32>,
+    on_closed: Option<Rc<dyn Fn()>>,
+}
 
-    let popover = gtk::Popover::new();
-    popover.set_parent(&button);
-    popover.set_has_arrow(false);
+/// The notification centre: the taskbar "Alerts" button, its popover
+/// list, and the bookkeeping behind them. Newest first, capped at
+/// NOTIFICATION_HISTORY_LIMIT, with an unread count on the button that
+/// resets when the centre is opened. Each row has a Dismiss button plus
+/// any action buttons its sender asked for. History is in-memory only
+/// (cleared on restart).
+struct NotificationCenter {
+    button: Button,
+    popover: gtk::Popover,
+    list: Box,
+    empty: Label,
+    rows: RefCell<Vec<NotificationRow>>,
+    unread: Cell<u32>,
+}
 
-    let content = Box::new(Orientation::Vertical, 8);
-    content.set_margin_top(10);
-    content.set_margin_bottom(10);
-    content.set_margin_start(10);
-    content.set_margin_end(10);
+impl NotificationCenter {
+    /// Builds the centre. A plain Button + Popover rather than
+    /// gtk::MenuButton, because MenuButton adds a themed arrow icon next
+    /// to its label, and icon-theme lookups are one of the paths avoided
+    /// throughout this shell.
+    fn new() -> Rc<Self> {
+        let button = Button::with_label("Alerts");
 
-    let header = Box::new(Orientation::Horizontal, 8);
-    let heading = Label::new(Some("Notifications"));
-    heading.add_css_class("heading");
-    heading.set_hexpand(true);
-    heading.set_halign(gtk::Align::Start);
-    let clear = Button::with_label("Clear all");
-    header.append(&heading);
-    header.append(&clear);
-    content.append(&header);
+        let popover = gtk::Popover::new();
+        popover.set_parent(&button);
+        popover.set_has_arrow(false);
 
-    let empty = Label::new(Some("No notifications yet."));
-    empty.add_css_class("dim-label");
-    content.append(&empty);
+        let content = Box::new(Orientation::Vertical, 8);
+        content.set_margin_top(10);
+        content.set_margin_bottom(10);
+        content.set_margin_start(10);
+        content.set_margin_end(10);
 
-    let list = Box::new(Orientation::Vertical, 6);
-    let scroller = gtk::ScrolledWindow::new();
-    scroller.set_min_content_width(340);
-    scroller.set_min_content_height(320);
-    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroller.set_child(Some(&list));
-    content.append(&scroller);
-    popover.set_child(Some(&content));
+        let header = Box::new(Orientation::Horizontal, 8);
+        let heading = Label::new(Some("Notifications"));
+        heading.add_css_class("heading");
+        heading.set_hexpand(true);
+        heading.set_halign(gtk::Align::Start);
+        let clear = Button::with_label("Clear all");
+        header.append(&heading);
+        header.append(&clear);
+        content.append(&header);
 
-    let count = Rc::new(Cell::new(0usize));
-    let unread = Rc::new(Cell::new(0u32));
+        let empty = Label::new(Some("No notifications yet."));
+        empty.add_css_class("dim-label");
+        content.append(&empty);
 
-    {
-        let popover = popover.clone();
-        button.connect_clicked(move |_| popover.popup());
-    }
-    {
-        // Opening the centre marks everything as read.
-        let button = button.clone();
-        let unread = unread.clone();
-        popover.connect_show(move |_| {
-            unread.set(0);
-            button.set_label("Alerts");
+        let list = Box::new(Orientation::Vertical, 6);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_min_content_width(340);
+        scroller.set_min_content_height(320);
+        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroller.set_child(Some(&list));
+        content.append(&scroller);
+        popover.set_child(Some(&content));
+
+        let center = Rc::new(NotificationCenter {
+            button,
+            popover,
+            list,
+            empty,
+            rows: RefCell::new(Vec::new()),
+            unread: Cell::new(0),
         });
-    }
-    {
-        let list = list.clone();
-        let empty = empty.clone();
-        let count = count.clone();
-        let unread = unread.clone();
-        let button = button.clone();
-        clear.connect_clicked(move |_| {
-            while let Some(child) = list.first_child() {
-                list.remove(&child);
-            }
-            count.set(0);
-            unread.set(0);
-            button.set_label("Alerts");
-            empty.set_visible(true);
-        });
-    }
 
-    let record: RecordNotification = {
-        let button = button.clone();
-        Rc::new(move |app: &str, summary: &str, body: &str| {
-            let row = Box::new(Orientation::Vertical, 2);
-            row.add_css_class("protea-notification");
-
-            let meta = Label::new(Some(&format!("{app}  |  {}", current_datetime_string())));
-            meta.add_css_class("dim-label");
-            meta.set_halign(gtk::Align::Start);
-            row.append(&meta);
-
-            let summary_label = Label::new(Some(summary));
-            summary_label.add_css_class("heading");
-            summary_label.set_halign(gtk::Align::Start);
-            summary_label.set_wrap(true);
-            summary_label.set_xalign(0.0);
-            row.append(&summary_label);
-
-            if !body.is_empty() {
-                let body_label = Label::new(Some(body));
-                body_label.set_halign(gtk::Align::Start);
-                body_label.set_wrap(true);
-                body_label.set_xalign(0.0);
-                row.append(&body_label);
-            }
-
-            list.prepend(&row);
-            count.set(count.get() + 1);
-            if count.get() > NOTIFICATION_HISTORY_LIMIT {
-                if let Some(oldest) = list.last_child() {
-                    list.remove(&oldest);
+        {
+            let popover = center.popover.clone();
+            center.button.connect_clicked(move |_| popover.popup());
+        }
+        {
+            // Opening the centre marks everything as read. Weak refs:
+            // these handlers live inside widgets the centre itself owns,
+            // so strong Rcs here would form a reference cycle.
+            let weak = Rc::downgrade(&center);
+            center.popover.connect_show(move |_| {
+                if let Some(center) = weak.upgrade() {
+                    center.mark_read();
                 }
-                count.set(NOTIFICATION_HISTORY_LIMIT);
-            }
-            empty.set_visible(false);
+            });
+        }
+        {
+            let weak = Rc::downgrade(&center);
+            clear.connect_clicked(move |_| {
+                if let Some(center) = weak.upgrade() {
+                    center.clear();
+                    center.mark_read();
+                }
+            });
+        }
 
-            if !popover.is_visible() {
-                unread.set(unread.get() + 1);
-                button.set_label(&format!("Alerts ({})", unread.get()));
-            }
-        })
-    };
+        center
+    }
 
-    (button, record)
+    fn mark_read(&self) {
+        self.unread.set(0);
+        self.button.set_label("Alerts");
+    }
+
+    fn refresh_empty(&self) {
+        self.empty.set_visible(self.rows.borrow().is_empty());
+    }
+
+    /// Takes a row out of the list and bookkeeping, returning its
+    /// on_closed callback (not yet called).
+    fn take_row(&self, index: usize) -> Option<Rc<dyn Fn()>> {
+        let row = self.rows.borrow_mut().remove(index);
+        self.list.remove(&row.widget);
+        row.on_closed
+    }
+
+    /// Removes a row because the user (or the history cap) closed it,
+    /// telling its sender.
+    fn dismiss_row(&self, widget: &Box) {
+        let index = self.rows.borrow().iter().position(|row| &row.widget == widget);
+        if let Some(index) = index {
+            if let Some(on_closed) = self.take_row(index) {
+                on_closed();
+            }
+        }
+        self.refresh_empty();
+    }
+
+    /// Removes the row for a D-Bus id without calling its on_closed -
+    /// for CloseNotification (the server reports that close itself) and
+    /// for replaces_id (the spec says a replaced notification is not
+    /// "closed"). Returns whether a row was found.
+    fn remove_id(&self, id: u32) -> bool {
+        let index = self.rows.borrow().iter().position(|row| row.id == Some(id));
+        let found = index.is_some();
+        if let Some(index) = index {
+            let _ = self.take_row(index);
+        }
+        self.refresh_empty();
+        found
+    }
+
+    fn clear(&self) {
+        let rows: Vec<NotificationRow> = self.rows.borrow_mut().drain(..).collect();
+        for row in rows {
+            self.list.remove(&row.widget);
+            if let Some(on_closed) = row.on_closed {
+                on_closed();
+            }
+        }
+        self.refresh_empty();
+    }
+
+    /// Files an entry, newest first.
+    fn record(self: &Rc<Self>, entry: NotificationEntry) {
+        if let Some(id) = entry.id {
+            self.remove_id(id);
+        }
+
+        let row = Box::new(Orientation::Vertical, 2);
+        row.add_css_class("protea-notification");
+
+        let meta = Label::new(Some(&format!("{}  |  {}", entry.app, current_datetime_string())));
+        meta.add_css_class("dim-label");
+        meta.set_halign(gtk::Align::Start);
+        row.append(&meta);
+
+        let summary_label = Label::new(Some(&entry.summary));
+        summary_label.add_css_class("heading");
+        summary_label.set_halign(gtk::Align::Start);
+        summary_label.set_wrap(true);
+        summary_label.set_xalign(0.0);
+        row.append(&summary_label);
+
+        if !entry.body.is_empty() {
+            let body_label = Label::new(Some(&entry.body));
+            body_label.set_halign(gtk::Align::Start);
+            body_label.set_wrap(true);
+            body_label.set_xalign(0.0);
+            row.append(&body_label);
+        }
+
+        let buttons = Box::new(Orientation::Horizontal, 6);
+        buttons.set_halign(gtk::Align::End);
+        for (key, label) in &entry.actions {
+            if key == "default" {
+                continue;
+            }
+            let action_button = Button::with_label(label);
+            let key = key.clone();
+            let on_action = entry.on_action.clone();
+            let weak = Rc::downgrade(self);
+            let row_for_action = row.clone();
+            action_button.connect_clicked(move |_| {
+                if let Some(on_action) = &on_action {
+                    on_action(&key);
+                }
+                if let Some(center) = weak.upgrade() {
+                    center.dismiss_row(&row_for_action);
+                }
+            });
+            buttons.append(&action_button);
+        }
+        let dismiss = Button::with_label("Dismiss");
+        {
+            let weak = Rc::downgrade(self);
+            let row_for_dismiss = row.clone();
+            dismiss.connect_clicked(move |_| {
+                if let Some(center) = weak.upgrade() {
+                    center.dismiss_row(&row_for_dismiss);
+                }
+            });
+        }
+        buttons.append(&dismiss);
+        row.append(&buttons);
+
+        self.list.prepend(&row);
+        self.rows.borrow_mut().insert(
+            0,
+            NotificationRow {
+                widget: row,
+                id: entry.id,
+                on_closed: entry.on_closed,
+            },
+        );
+        let oldest = {
+            let rows = self.rows.borrow();
+            if rows.len() > NOTIFICATION_HISTORY_LIMIT {
+                rows.last().map(|row| row.widget.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(oldest) = oldest {
+            self.dismiss_row(&oldest);
+        }
+        self.refresh_empty();
+
+        if !self.popover.is_visible() {
+            self.unread.set(self.unread.get() + 1);
+            self.button.set_label(&format!("Alerts ({})", self.unread.get()));
+        }
+    }
 }
 
 /// Makes the shell the session's notification daemon by owning
@@ -1266,7 +1455,7 @@ fn build_notification_center() -> (Button, RecordNotification) {
 /// centre and the toast. Needs a session bus (the image launches the
 /// shell under dbus-run-session); without one this logs a line to
 /// stderr and the shell carries on with in-process toasts only.
-fn start_notification_server(display_toast: Rc<dyn Fn(&str)>, record: RecordNotification) {
+fn start_notification_server(display_toast: DisplayToast, center: Rc<NotificationCenter>) {
     use gtk::gio;
 
     let node = match gio::DBusNodeInfo::for_xml(NOTIFICATIONS_INTROSPECTION_XML) {
@@ -1288,7 +1477,7 @@ fn start_notification_server(display_toast: Rc<dyn Fn(&str)>, record: RecordNoti
         gio::BusNameOwnerFlags::REPLACE,
         move |connection, _name| {
             let display_toast = display_toast.clone();
-            let record = record.clone();
+            let center = center.clone();
             let next_id = next_id.clone();
             let registration = connection
                 .register_object(NOTIFICATIONS_OBJECT_PATH, &interface)
@@ -1299,8 +1488,8 @@ fn start_notification_server(display_toast: Rc<dyn Fn(&str)>, record: RecordNoti
                             method,
                             &params,
                             invocation,
-                            &*display_toast,
-                            &*record,
+                            &display_toast,
+                            &center,
                             &next_id,
                         );
                     },
@@ -1319,20 +1508,45 @@ fn start_notification_server(display_toast: Rc<dyn Fn(&str)>, record: RecordNoti
     );
 }
 
+fn emit_notification_closed(connection: &gtk::gio::DBusConnection, id: u32, reason: u32) {
+    let _ = connection.emit_signal(
+        None,
+        NOTIFICATIONS_OBJECT_PATH,
+        NOTIFICATIONS_INTERFACE,
+        "NotificationClosed",
+        Some(&(id, reason).to_variant()),
+    );
+}
+
+/// Toast duration for a sender's expire_timeout: -1 means "server
+/// default", 0 means "never expire" (the entry stays in the centre, so
+/// the banner just uses the cap), positive values are milliseconds.
+fn toast_duration_ms(expire_timeout: i32) -> u64 {
+    match expire_timeout {
+        t if t < 0 => TOAST_DEFAULT_MS,
+        0 => TOAST_MAX_MS,
+        t => (t as u64).clamp(1000, TOAST_MAX_MS),
+    }
+}
+
 fn handle_notifications_call(
     connection: &gtk::gio::DBusConnection,
     method: &str,
     params: &glib::Variant,
     invocation: gtk::gio::DBusMethodInvocation,
-    display_toast: &dyn Fn(&str),
-    record: &dyn Fn(&str, &str, &str),
+    display_toast: &DisplayToast,
+    center: &Rc<NotificationCenter>,
     next_id: &Cell<u32>,
 ) {
     match method {
         "GetCapabilities" => {
-            // "persistence": notifications are kept in the centre until
-            // cleared, not just flashed and forgotten.
-            let capabilities = vec!["body".to_string(), "persistence".to_string()];
+            // "persistence": notifications stay in the centre until
+            // dismissed. "actions": senders' action buttons are shown.
+            let capabilities = vec![
+                "actions".to_string(),
+                "body".to_string(),
+                "persistence".to_string(),
+            ];
             invocation.return_value(Some(&(capabilities,).to_variant()));
         }
         "GetServerInformation" => {
@@ -1350,12 +1564,20 @@ fn handle_notifications_call(
             let replaces_id = params.child_value(1).get::<u32>().unwrap_or(0);
             let summary = text(3);
             let body = text(4);
+            // Flat list of alternating key, label.
+            let action_list = params.child_value(5).get::<Vec<String>>().unwrap_or_default();
+            let actions: Vec<(String, String)> = action_list
+                .chunks(2)
+                .filter(|pair| pair.len() == 2)
+                .map(|pair| (pair[0].clone(), pair[1].clone()))
+                .collect();
             // Urgency hint: 0 low, 1 normal, 2 critical.
             let urgency = params
                 .child_value(6)
                 .get::<HashMap<String, glib::Variant>>()
                 .and_then(|hints| hints.get("urgency").and_then(|value| value.get::<u8>()))
                 .unwrap_or(1);
+            let expire_timeout = params.child_value(7).get::<i32>().unwrap_or(-1);
 
             let id = if replaces_id != 0 {
                 replaces_id
@@ -1365,31 +1587,52 @@ fn handle_notifications_call(
                 id
             };
 
-            let app = if app_name.is_empty() { "Unknown app" } else { app_name.as_str() };
+            let app = if app_name.is_empty() { "Unknown app".to_string() } else { app_name };
+
+            let on_action: Rc<dyn Fn(&str)> = {
+                let connection = connection.clone();
+                Rc::new(move |key: &str| {
+                    let _ = connection.emit_signal(
+                        None,
+                        NOTIFICATIONS_OBJECT_PATH,
+                        NOTIFICATIONS_INTERFACE,
+                        "ActionInvoked",
+                        Some(&(id, key.to_string()).to_variant()),
+                    );
+                })
+            };
+            let on_closed: Rc<dyn Fn()> = {
+                let connection = connection.clone();
+                Rc::new(move || emit_notification_closed(&connection, id, CLOSED_DISMISSED_BY_USER))
+            };
+
+            let toast_line = if body.is_empty() {
+                format!("{app}: {summary}")
+            } else {
+                format!("{app}: {summary} - {body}")
+            };
+
             // Always kept in the centre - in Gaming/Dev mode that's where
             // you find what you missed. Only the banner is suppressed,
             // and critical notifications break through regardless.
-            record(app, &summary, &body);
+            center.record(NotificationEntry {
+                id: Some(id),
+                app,
+                summary,
+                body,
+                actions,
+                on_action: Some(on_action),
+                on_closed: Some(on_closed),
+            });
             if urgency >= 2 || !current_mode_policy().suppress_nonessential_notifications {
-                let line = if body.is_empty() {
-                    format!("{app}: {summary}")
-                } else {
-                    format!("{app}: {summary} - {body}")
-                };
-                display_toast(&line);
+                display_toast(&toast_line, toast_duration_ms(expire_timeout));
             }
             invocation.return_value(Some(&(id,).to_variant()));
         }
         "CloseNotification" => {
             let id = params.child_value(0).get::<u32>().unwrap_or(0);
-            // Reason 3: closed by a call to CloseNotification.
-            let _ = connection.emit_signal(
-                None,
-                NOTIFICATIONS_OBJECT_PATH,
-                NOTIFICATIONS_INTERFACE,
-                "NotificationClosed",
-                Some(&(id, 3u32).to_variant()),
-            );
+            center.remove_id(id);
+            emit_notification_closed(connection, id, CLOSED_BY_CALL);
             invocation.return_value(None);
         }
         _ => invocation.return_dbus_error(
@@ -2218,13 +2461,77 @@ fn document_path() -> std::path::PathBuf {
     std::path::PathBuf::from(".protea/document.txt")
 }
 
+/// Formatting sidecar for document.txt: one "<tag> <start> <end>" line
+/// per bold/italic/underline range, in character offsets.
+fn document_format_path() -> std::path::PathBuf {
+    document_path().with_extension("fmt")
+}
+
+const DOCUMENT_TAGS: [&str; 3] = ["bold", "italic", "underline"];
+
+/// Character-offset ranges covered by a tag, in buffer order.
+fn tag_ranges(buffer: &gtk::TextBuffer, tag: &gtk::TextTag) -> Vec<(i32, i32)> {
+    let mut ranges = Vec::new();
+    let mut iter = buffer.start_iter();
+    loop {
+        if !iter.has_tag(tag) && !iter.forward_to_tag_toggle(Some(tag)) {
+            break;
+        }
+        if !iter.has_tag(tag) {
+            // A toggle that isn't a start can only be the buffer end.
+            break;
+        }
+        let start = iter.offset();
+        if !iter.forward_to_tag_toggle(Some(tag)) {
+            ranges.push((start, buffer.end_iter().offset()));
+            break;
+        }
+        ranges.push((start, iter.offset()));
+    }
+    ranges
+}
+
+fn serialize_document_format(buffer: &gtk::TextBuffer) -> String {
+    let table = buffer.tag_table();
+    let mut lines = Vec::new();
+    for name in DOCUMENT_TAGS {
+        if let Some(tag) = table.lookup(name) {
+            for (start, end) in tag_ranges(buffer, &tag) {
+                lines.push(format!("{name} {start} {end}"));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+/// Re-applies saved ranges, ignoring unknown tags and clamping offsets
+/// (the .txt could have been edited outside Documents).
+fn apply_document_format(buffer: &gtk::TextBuffer, text: &str) {
+    let length = buffer.end_iter().offset();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(name), Some(start), Some(end)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        if !DOCUMENT_TAGS.contains(&name) {
+            continue;
+        }
+        let (Ok(start), Ok(end)) = (start.parse::<i32>(), end.parse::<i32>()) else {
+            continue;
+        };
+        let (start, end) = (start.clamp(0, length), end.clamp(0, length));
+        if start < end {
+            buffer.apply_tag_by_name(name, &buffer.iter_at_offset(start), &buffer.iter_at_offset(end));
+        }
+    }
+}
+
 /// Documents' real content: a word-processor-lite TextView with
-/// Bold/Italic/Underline toggles applied live via GtkTextTag. There is
-/// no document-format library (ODF/DOCX) available for this image or
-/// in this dependency-light workspace, so formatting is session-only
-/// for now - save/load round-trips plain text, same as Notes, and
-/// loses bold/italic/underline on reopen. That's a real, disclosed v1
-/// limitation, not an oversight.
+/// Bold/Italic/Underline toggles applied live via GtkTextTag. The text
+/// is saved as plain document.txt (readable anywhere) and the formatting
+/// as ranges in a document.fmt sidecar, so both survive a reopen. No
+/// ODF/DOCX import/export - there's no document-format library in this
+/// image or workspace.
 fn build_document_page(
     back_label: &str,
     on_back: impl Fn() + 'static,
@@ -2269,6 +2576,9 @@ fn build_document_page(
         .underline(gtk::pango::Underline::Single)
         .build();
     tag_table.add(&underline_tag);
+    if let Ok(format) = std::fs::read_to_string(document_format_path()) {
+        apply_document_format(&buffer, &format);
+    }
 
     for (button, tag) in [
         (&bold_button, &bold_tag),
@@ -2292,7 +2602,7 @@ fn build_document_page(
     root.append(&scroller);
 
     let status = Label::new(Some(
-        "Formatting applies to the current selection and is not saved yet - only the text is.",
+        "Select text, then use B / I / U. Text and formatting are both saved.",
     ));
     status.add_css_class("dim-label");
     status.set_wrap(true);
@@ -2316,8 +2626,10 @@ fn build_document_page(
         if let Some(parent) = save_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        match std::fs::write(&save_path, text.as_str()) {
-            Ok(()) => notify(&save_status, &*toast_3, "Saved (text only; formatting is session-only).", false),
+        let result = std::fs::write(&save_path, text.as_str())
+            .and_then(|()| std::fs::write(document_format_path(), serialize_document_format(&save_buffer)));
+        match result {
+            Ok(()) => notify(&save_status, &*toast_3, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -3380,32 +3692,87 @@ fn parse_date_key(key: &str) -> Option<(i32, i32, i32)> {
     Some((year, month, day))
 }
 
-/// South Africa's fixed-date public holidays only (New Year's Day
-/// through Day of Goodwill). Good Friday and Family Day are excluded -
-/// both are calculated from Easter, and this deliberately does not
-/// include an Easter-date algorithm it cannot verify without running
-/// it. A disclosed v1 gap, not a silent one.
-fn sa_public_holiday(month: i32, day: i32) -> Option<&'static str> {
-    match (month, day) {
-        (1, 1) => Some("New Year's Day"),
-        (3, 21) => Some("Human Rights Day"),
-        (4, 27) => Some("Freedom Day"),
-        (5, 1) => Some("Workers' Day"),
-        (6, 16) => Some("Youth Day"),
-        (8, 9) => Some("National Women's Day"),
-        (9, 24) => Some("Heritage Day"),
-        (12, 16) => Some("Day of Reconciliation"),
-        (12, 25) => Some("Christmas Day"),
-        (12, 26) => Some("Day of Goodwill"),
-        _ => None,
+/// South African public holiday for a parsed date key, from
+/// protea_core::holidays (fixed dates, Good Friday, Family Day, and the
+/// Sunday-to-Monday rule - unit-tested in the core crate).
+fn sa_public_holiday_for(year: i32, month: i32, day: i32) -> Option<String> {
+    if !(1..=12).contains(&month) || day < 1 {
+        return None;
+    }
+    protea_core::holidays::sa_public_holiday(year, month as u32, day as u32)
+}
+
+/// Calendar reminders: once per day (shortly after the shell starts,
+/// then whenever the date rolls over) files today's public holiday and
+/// events in the notification centre and shows a summary toast. Events
+/// are date-only (no times), so "today" is the only reminder granularity.
+fn start_calendar_reminders(center: Rc<NotificationCenter>, display_toast: DisplayToast) {
+    let last_day: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+    {
+        let center = center.clone();
+        let display_toast = display_toast.clone();
+        let last_day = last_day.clone();
+        glib::timeout_add_seconds_local(8, move || {
+            check_calendar_reminders(&center, &display_toast, &last_day);
+            glib::ControlFlow::Break
+        });
+    }
+    glib::timeout_add_seconds_local(60, move || {
+        check_calendar_reminders(&center, &display_toast, &last_day);
+        glib::ControlFlow::Continue
+    });
+}
+
+fn check_calendar_reminders(
+    center: &Rc<NotificationCenter>,
+    display_toast: &DisplayToast,
+    last_day: &RefCell<String>,
+) {
+    let Ok(now) = glib::DateTime::now_local() else {
+        return;
+    };
+    let key = format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day_of_month());
+    if *last_day.borrow() == key {
+        return;
+    }
+    *last_day.borrow_mut() = key.clone();
+
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(holiday) = sa_public_holiday_for(now.year(), now.month(), now.day_of_month()) {
+        lines.push(format!("Public holiday - {holiday}"));
+    }
+    if let Some(items) = load_calendar_events().get(&key) {
+        lines.extend(items.iter().cloned());
+    }
+    for line in &lines {
+        center.record(NotificationEntry::simple("Calendar", &format!("Today: {line}")));
+    }
+    if !lines.is_empty() && !current_mode_policy().suppress_nonessential_notifications {
+        let message = if lines.len() == 1 {
+            format!("Today: {}", lines[0])
+        } else {
+            format!("Today: {} (+{} more in Alerts)", lines[0], lines.len() - 1)
+        };
+        display_toast(&message, 6000);
+    }
+}
+
+/// Marks every public holiday in the calendar's currently shown month.
+fn mark_holidays(calendar: &gtk::Calendar) {
+    let date = calendar.date();
+    let (year, month) = (date.year(), date.month() as u32);
+    calendar.clear_marks();
+    for day in 1..=protea_core::holidays::days_in_month(year, month) {
+        if protea_core::holidays::sa_public_holiday(year, month, day).is_some() {
+            calendar.mark_day(day);
+        }
     }
 }
 
 /// Calendar's real content: a native gtk::Calendar for date selection,
 /// persisted events keyed by date, and a lookup against South Africa's
-/// fixed-date public holidays. No reminders/alerting (there is no
-/// background notification system in this image to surface them
-/// through), no time zones (this image has no timezone database
+/// public holidays (marked on the month grid). Reminders for today's
+/// events come from start_calendar_reminders in the shell. No time zones (this image has no timezone database
 /// configured - see current_datetime_string's comment, same limitation
 /// applies here), and no import/export format yet. Each is a disclosed
 /// v1 scope cut, not a silent gap.
@@ -3422,6 +3789,11 @@ fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
 
     let calendar = gtk::Calendar::new();
     root.append(&calendar);
+    mark_holidays(&calendar);
+    calendar.connect_next_month(mark_holidays);
+    calendar.connect_prev_month(mark_holidays);
+    calendar.connect_next_year(mark_holidays);
+    calendar.connect_prev_year(mark_holidays);
 
     let initial_date = calendar.date();
     let selected_date: Rc<RefCell<String>> = Rc::new(RefCell::new(format!(
@@ -3449,7 +3821,7 @@ fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let selected_event: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     let status = Label::new(Some(
-        "SA public holidays shown are fixed-date only (no Good Friday/Family Day).",
+        "Marked days are South African public holidays (incl. Good Friday, Family Day and Sunday-to-Monday observed days).",
     ));
     status.add_css_class("dim-label");
     status.set_wrap(true);
@@ -3500,7 +3872,7 @@ fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
                 }
             }
 
-            match parse_date_key(&date).and_then(|(_, m, d)| sa_public_holiday(m, d)) {
+            match parse_date_key(&date).and_then(|(y, m, d)| sa_public_holiday_for(y, m, d)) {
                 Some(name) => {
                     holiday_label.set_text(&format!("Public holiday: {name}"));
                     holiday_label.set_visible(true);

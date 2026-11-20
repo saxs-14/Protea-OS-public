@@ -156,7 +156,17 @@ case "$1" in
           dbus-uuidgen --ensure 2>/dev/null || true
           PROTEA_SHELL_CMD="/usr/bin/dbus-run-session -- /usr/bin/protea-desktop"
         fi
-        su -s /bin/sh protea -c "HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 $PROTEA_SHELL_CMD" &
+        # QEMU test mode only: log the Wayland protocol, but pass through
+        # just the shell's own output plus any wl_display error event. GTK
+        # only reports "Error 71 (Protocol error)" on its own; the error
+        # event carries the compositor's actual reason (object + message),
+        # which is what a failing boot test needs to show.
+        PROTEA_SHELL_DEBUG_PIPE=""
+        if [ "$PROTEA_QEMU_TEST" = "1" ] && command -v awk >/dev/null 2>&1; then
+          PROTEA_SHELL_CMD="env WAYLAND_DEBUG=1 $PROTEA_SHELL_CMD"
+          PROTEA_SHELL_DEBUG_PIPE="2>&1 | awk '!/^\[ *[0-9]+\.[0-9]+\]/ || /error\(/ { print; fflush() }'"
+        fi
+        su -s /bin/sh protea -c "HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 $PROTEA_SHELL_CMD $PROTEA_SHELL_DEBUG_PIPE" &
         echo "PROTEA_GRAPHICS_OK (wayland display: $WAYLAND_DISPLAY)"
         # weston.log was previously only dumped when the socket-wait loop
         # timed out, so in every run where protea-desktop actually crashes
