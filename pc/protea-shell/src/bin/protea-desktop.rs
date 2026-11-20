@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use gstreamer::prelude::*;
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use gtk::{
     glib, Application, ApplicationWindow, Box, Button, EventControllerMotion, Label,
@@ -41,7 +41,8 @@ fn main() -> glib::ExitCode {
     // session bus to detect the existing instance, and this image has none
     // (no machine-id - see S99protea's "Unable to acquire session bus"
     // warning), so every spawned process runs its own real, local Activate
-    // regardless of sharing the same application_id. That is relied upon
+    // regardless of sharing the same application_id (and NON_UNIQUE below
+    // preserves that now that the image does start a session bus). That is relied upon
     // here: read our own "--app" flag from the real argv before GApplication
     // gets anywhere near it, then hand GApplication an argv containing only
     // the program name so it never tries to interpret "--app" itself as an
@@ -54,7 +55,18 @@ fn main() -> glib::ExitCode {
         .cloned();
     let argv0 = args.first().cloned().unwrap_or_else(|| "protea-desktop".to_string());
 
-    let app = Application::builder().application_id(APP_ID).build();
+    // The image now runs the shell under a real session bus (for the
+    // org.freedesktop.Notifications daemon), so GApplication's
+    // single-instance enforcement would kick in: a `--app files` process
+    // would just forward "activate" to the running shell and exit without
+    // ever opening its window. NON_UNIQUE keeps each `--app` process an
+    // independent local instance, exactly as it behaved with no bus.
+    let flags = if app_mode.is_some() {
+        gtk::gio::ApplicationFlags::NON_UNIQUE
+    } else {
+        gtk::gio::ApplicationFlags::empty()
+    };
+    let app = Application::builder().application_id(APP_ID).flags(flags).build();
 
     app.connect_activate(move |app| {
         match app_mode.as_deref() {
@@ -656,7 +668,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     toast_revealer.set_margin_top(16);
 
     let toast_hide_timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
-    let show_toast: Rc<dyn Fn(&str)> = {
+    // display_toast only shows the banner; show_toast (below) also files
+    // the message in the notification centre's history. D-Bus
+    // notifications from other apps record themselves separately, so
+    // they take display_toast to avoid being recorded twice.
+    let display_toast: Rc<dyn Fn(&str)> = {
         let toast_label = toast_label.clone();
         let toast_revealer = toast_revealer.clone();
         let toast_hide_timer = toast_hide_timer.clone();
@@ -676,6 +692,17 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
             *toast_hide_timer.borrow_mut() = Some(source);
         })
     };
+
+    let (alerts_button, record_notification) = build_notification_center();
+    let show_toast: Rc<dyn Fn(&str)> = {
+        let display_toast = display_toast.clone();
+        let record_notification = record_notification.clone();
+        Rc::new(move |message: &str| {
+            display_toast(message);
+            record_notification("Protea", message, "");
+        })
+    };
+    start_notification_server(display_toast.clone(), record_notification.clone());
 
     let app_stack = Stack::new();
     app_stack.set_hexpand(true);
@@ -846,6 +873,7 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     if state.device.has_battery {
         tray.append(&Label::new(Some("Battery")));
     }
+    tray.append(&alerts_button);
     let clock = Label::new(Some(&current_datetime_string()));
     tray.append(&clock);
     taskbar.append(&tray);
@@ -1060,6 +1088,317 @@ fn notify(status: &Label, show_toast: &dyn Fn(&str), message: &str, essential: b
     }
 }
 
+/// Records one entry in the notification centre: (app name, summary, body).
+type RecordNotification = Rc<dyn Fn(&str, &str, &str)>;
+
+/// Oldest entries beyond this are dropped from the centre.
+const NOTIFICATION_HISTORY_LIMIT: usize = 50;
+
+const NOTIFICATIONS_BUS_NAME: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_OBJECT_PATH: &str = "/org/freedesktop/Notifications";
+const NOTIFICATIONS_INTERFACE: &str = "org.freedesktop.Notifications";
+
+/// Introspection data for the freedesktop Desktop Notifications spec
+/// (version 1.2) - the interface libnotify/notify-send, GLib's
+/// GNotification fallback, browsers and most Linux apps call to post a
+/// notification.
+const NOTIFICATIONS_INTROSPECTION_XML: &str = r#"<node>
+  <interface name="org.freedesktop.Notifications">
+    <method name="GetCapabilities">
+      <arg direction="out" type="as" name="capabilities"/>
+    </method>
+    <method name="Notify">
+      <arg direction="in" type="s" name="app_name"/>
+      <arg direction="in" type="u" name="replaces_id"/>
+      <arg direction="in" type="s" name="app_icon"/>
+      <arg direction="in" type="s" name="summary"/>
+      <arg direction="in" type="s" name="body"/>
+      <arg direction="in" type="as" name="actions"/>
+      <arg direction="in" type="a{sv}" name="hints"/>
+      <arg direction="in" type="i" name="expire_timeout"/>
+      <arg direction="out" type="u" name="id"/>
+    </method>
+    <method name="CloseNotification">
+      <arg direction="in" type="u" name="id"/>
+    </method>
+    <method name="GetServerInformation">
+      <arg direction="out" type="s" name="name"/>
+      <arg direction="out" type="s" name="vendor"/>
+      <arg direction="out" type="s" name="version"/>
+      <arg direction="out" type="s" name="spec_version"/>
+    </method>
+    <signal name="NotificationClosed">
+      <arg type="u" name="id"/>
+      <arg type="u" name="reason"/>
+    </signal>
+    <signal name="ActionInvoked">
+      <arg type="u" name="id"/>
+      <arg type="s" name="action_key"/>
+    </signal>
+  </interface>
+</node>"#;
+
+/// Taskbar "Alerts" button plus its popover: the notification centre.
+/// Newest first, capped at NOTIFICATION_HISTORY_LIMIT, with an unread
+/// count on the button that resets when the centre is opened. History
+/// is in-memory only (cleared on restart). A plain Button + Popover
+/// rather than gtk::MenuButton, because MenuButton adds a themed arrow
+/// icon next to its label, and icon-theme lookups are one of the paths
+/// avoided throughout this shell.
+fn build_notification_center() -> (Button, RecordNotification) {
+    let button = Button::with_label("Alerts");
+
+    let popover = gtk::Popover::new();
+    popover.set_parent(&button);
+    popover.set_has_arrow(false);
+
+    let content = Box::new(Orientation::Vertical, 8);
+    content.set_margin_top(10);
+    content.set_margin_bottom(10);
+    content.set_margin_start(10);
+    content.set_margin_end(10);
+
+    let header = Box::new(Orientation::Horizontal, 8);
+    let heading = Label::new(Some("Notifications"));
+    heading.add_css_class("heading");
+    heading.set_hexpand(true);
+    heading.set_halign(gtk::Align::Start);
+    let clear = Button::with_label("Clear all");
+    header.append(&heading);
+    header.append(&clear);
+    content.append(&header);
+
+    let empty = Label::new(Some("No notifications yet."));
+    empty.add_css_class("dim-label");
+    content.append(&empty);
+
+    let list = Box::new(Orientation::Vertical, 6);
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_min_content_width(340);
+    scroller.set_min_content_height(320);
+    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroller.set_child(Some(&list));
+    content.append(&scroller);
+    popover.set_child(Some(&content));
+
+    let count = Rc::new(Cell::new(0usize));
+    let unread = Rc::new(Cell::new(0u32));
+
+    {
+        let popover = popover.clone();
+        button.connect_clicked(move |_| popover.popup());
+    }
+    {
+        // Opening the centre marks everything as read.
+        let button = button.clone();
+        let unread = unread.clone();
+        popover.connect_show(move |_| {
+            unread.set(0);
+            button.set_label("Alerts");
+        });
+    }
+    {
+        let list = list.clone();
+        let empty = empty.clone();
+        let count = count.clone();
+        let unread = unread.clone();
+        let button = button.clone();
+        clear.connect_clicked(move |_| {
+            while let Some(child) = list.first_child() {
+                list.remove(&child);
+            }
+            count.set(0);
+            unread.set(0);
+            button.set_label("Alerts");
+            empty.set_visible(true);
+        });
+    }
+
+    let record: RecordNotification = {
+        let button = button.clone();
+        Rc::new(move |app: &str, summary: &str, body: &str| {
+            let row = Box::new(Orientation::Vertical, 2);
+            row.add_css_class("protea-notification");
+
+            let meta = Label::new(Some(&format!("{app}  |  {}", current_datetime_string())));
+            meta.add_css_class("dim-label");
+            meta.set_halign(gtk::Align::Start);
+            row.append(&meta);
+
+            let summary_label = Label::new(Some(summary));
+            summary_label.add_css_class("heading");
+            summary_label.set_halign(gtk::Align::Start);
+            summary_label.set_wrap(true);
+            summary_label.set_xalign(0.0);
+            row.append(&summary_label);
+
+            if !body.is_empty() {
+                let body_label = Label::new(Some(body));
+                body_label.set_halign(gtk::Align::Start);
+                body_label.set_wrap(true);
+                body_label.set_xalign(0.0);
+                row.append(&body_label);
+            }
+
+            list.prepend(&row);
+            count.set(count.get() + 1);
+            if count.get() > NOTIFICATION_HISTORY_LIMIT {
+                if let Some(oldest) = list.last_child() {
+                    list.remove(&oldest);
+                }
+                count.set(NOTIFICATION_HISTORY_LIMIT);
+            }
+            empty.set_visible(false);
+
+            if !popover.is_visible() {
+                unread.set(unread.get() + 1);
+                button.set_label(&format!("Alerts ({})", unread.get()));
+            }
+        })
+    };
+
+    (button, record)
+}
+
+/// Makes the shell the session's notification daemon by owning
+/// org.freedesktop.Notifications on the session D-Bus, so any app -
+/// not just Protea's own pages - can post notifications into the
+/// centre and the toast. Needs a session bus (the image launches the
+/// shell under dbus-run-session); without one this logs a line to
+/// stderr and the shell carries on with in-process toasts only.
+fn start_notification_server(display_toast: Rc<dyn Fn(&str)>, record: RecordNotification) {
+    use gtk::gio;
+
+    let node = match gio::DBusNodeInfo::for_xml(NOTIFICATIONS_INTROSPECTION_XML) {
+        Ok(node) => node,
+        Err(error) => {
+            eprintln!("protea-desktop: bad notification introspection XML: {error}");
+            return;
+        }
+    };
+    let Some(interface) = node.lookup_interface(NOTIFICATIONS_INTERFACE) else {
+        eprintln!("protea-desktop: notification interface missing from introspection XML");
+        return;
+    };
+    let next_id = Rc::new(Cell::new(1u32));
+
+    let _owner = gio::bus_own_name(
+        gio::BusType::Session,
+        NOTIFICATIONS_BUS_NAME,
+        gio::BusNameOwnerFlags::REPLACE,
+        move |connection, _name| {
+            let display_toast = display_toast.clone();
+            let record = record.clone();
+            let next_id = next_id.clone();
+            let registration = connection
+                .register_object(NOTIFICATIONS_OBJECT_PATH, &interface)
+                .method_call(
+                    move |connection, _sender, _path, _interface, method, params, invocation| {
+                        handle_notifications_call(
+                            &connection,
+                            method,
+                            &params,
+                            invocation,
+                            &*display_toast,
+                            &*record,
+                            &next_id,
+                        );
+                    },
+                )
+                .build();
+            if let Err(error) = registration {
+                eprintln!("protea-desktop: could not register notification server: {error}");
+            }
+        },
+        |_connection, _name| {},
+        |_connection, name| {
+            eprintln!(
+                "protea-desktop: could not own {name} (no session bus, or another notification daemon holds it) - in-process toasts only"
+            );
+        },
+    );
+}
+
+fn handle_notifications_call(
+    connection: &gtk::gio::DBusConnection,
+    method: &str,
+    params: &glib::Variant,
+    invocation: gtk::gio::DBusMethodInvocation,
+    display_toast: &dyn Fn(&str),
+    record: &dyn Fn(&str, &str, &str),
+    next_id: &Cell<u32>,
+) {
+    match method {
+        "GetCapabilities" => {
+            // "persistence": notifications are kept in the centre until
+            // cleared, not just flashed and forgotten.
+            let capabilities = vec!["body".to_string(), "persistence".to_string()];
+            invocation.return_value(Some(&(capabilities,).to_variant()));
+        }
+        "GetServerInformation" => {
+            let info = (
+                "Protea".to_string(),
+                "Protea OS".to_string(),
+                env!("CARGO_PKG_VERSION").to_string(),
+                "1.2".to_string(),
+            );
+            invocation.return_value(Some(&info.to_variant()));
+        }
+        "Notify" => {
+            let text = |index: usize| params.child_value(index).get::<String>().unwrap_or_default();
+            let app_name = text(0);
+            let replaces_id = params.child_value(1).get::<u32>().unwrap_or(0);
+            let summary = text(3);
+            let body = text(4);
+            // Urgency hint: 0 low, 1 normal, 2 critical.
+            let urgency = params
+                .child_value(6)
+                .get::<HashMap<String, glib::Variant>>()
+                .and_then(|hints| hints.get("urgency").and_then(|value| value.get::<u8>()))
+                .unwrap_or(1);
+
+            let id = if replaces_id != 0 {
+                replaces_id
+            } else {
+                let id = next_id.get();
+                next_id.set(id.wrapping_add(1).max(1));
+                id
+            };
+
+            let app = if app_name.is_empty() { "Unknown app" } else { app_name.as_str() };
+            // Always kept in the centre - in Gaming/Dev mode that's where
+            // you find what you missed. Only the banner is suppressed,
+            // and critical notifications break through regardless.
+            record(app, &summary, &body);
+            if urgency >= 2 || !current_mode_policy().suppress_nonessential_notifications {
+                let line = if body.is_empty() {
+                    format!("{app}: {summary}")
+                } else {
+                    format!("{app}: {summary} - {body}")
+                };
+                display_toast(&line);
+            }
+            invocation.return_value(Some(&(id,).to_variant()));
+        }
+        "CloseNotification" => {
+            let id = params.child_value(0).get::<u32>().unwrap_or(0);
+            // Reason 3: closed by a call to CloseNotification.
+            let _ = connection.emit_signal(
+                None,
+                NOTIFICATIONS_OBJECT_PATH,
+                NOTIFICATIONS_INTERFACE,
+                "NotificationClosed",
+                Some(&(id, 3u32).to_variant()),
+            );
+            invocation.return_value(None);
+        }
+        _ => invocation.return_dbus_error(
+            "org.freedesktop.DBus.Error.UnknownMethod",
+            &format!("Unknown method {method}"),
+        ),
+    }
+}
+
 /// Toast sink for the standalone `--app <name>` debug windows, which have
 /// no shell overlay to show a toast in.
 fn no_toast() -> Rc<dyn Fn(&str)> {
@@ -1172,6 +1511,7 @@ fn apply_css() {
         .title-1 {{ font-weight: 800; font-size: 34px; }}
         .protea-logo {{ font-weight: 900; font-size: 56px; letter-spacing: 4px; color: #f4e9c1; }}
         .protea-splash {{ background-color: #17120f; }}
+        .protea-notification {{ padding: 8px; border-radius: 8px; background-color: rgba(255,255,255,0.06); }}
         .protea-toast {{ background-color: rgba(23,18,15,0.92); color: #f4e9c1; padding: 10px 18px; border-radius: 10px; font-weight: 600; }}
         .protea-lockscreen {{ background-color: rgba(0,0,0,0.45); }}
         .protea-lock-name {{ font-weight: 700; font-size: 22px; }}
@@ -3332,6 +3672,10 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     command_row.append(&run_button);
     root.append(&command_row);
 
+    let notify_test = Button::with_label("Send test notification over D-Bus");
+    notify_test.set_halign(gtk::Align::Start);
+    root.append(&notify_test);
+
     let output_view = gtk::TextView::new();
     output_view.set_editable(false);
     output_view.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -3375,6 +3719,56 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
                 }
                 Err(error) => output_view.buffer().set_text(&format!("Could not run command: {error}")),
             }
+        });
+    }
+
+    {
+        // Goes out over the real session bus and back into the shell's
+        // own notification server - the same path any other app's
+        // notification takes, so this proves the daemon end to end.
+        // Must stay async: the server runs on this same main loop, so a
+        // blocking call here would deadlock waiting for itself.
+        let status = status.clone();
+        notify_test.connect_clicked(move |_| {
+            use gtk::gio;
+            let connection = match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+                Ok(connection) => connection,
+                Err(error) => {
+                    status.set_text(&format!("No session D-Bus: {error}"));
+                    return;
+                }
+            };
+            let hints: HashMap<String, glib::Variant> = HashMap::new();
+            let params = (
+                "Dev Tools".to_string(),
+                0u32,
+                String::new(),
+                "Test notification".to_string(),
+                "Delivered over the session D-Bus to org.freedesktop.Notifications.".to_string(),
+                Vec::<String>::new(),
+                hints,
+                -1i32,
+            )
+                .to_variant();
+            let status = status.clone();
+            connection.call(
+                Some(NOTIFICATIONS_BUS_NAME),
+                NOTIFICATIONS_OBJECT_PATH,
+                NOTIFICATIONS_INTERFACE,
+                "Notify",
+                Some(&params),
+                glib::VariantTy::new("(u)").ok(),
+                gio::DBusCallFlags::NONE,
+                5000,
+                gio::Cancellable::NONE,
+                move |result| match result {
+                    Ok(reply) => status.set_text(&format!(
+                        "Notification server accepted it (id {}). Check Alerts on the taskbar.",
+                        reply.child_value(0).get::<u32>().unwrap_or(0)
+                    )),
+                    Err(error) => status.set_text(&format!("D-Bus call failed: {error}")),
+                },
+            );
         });
     }
 
@@ -3595,7 +3989,7 @@ fn save_rotated_copy(
     let new_path = original.with_file_name(new_name);
 
     pixbuf
-        .savev(&new_path, format, &[], &[])
+        .savev(&new_path, format, &[])
         .map_err(|error| error.to_string())?;
     Ok(new_path)
 }

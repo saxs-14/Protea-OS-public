@@ -150,6 +150,14 @@ append_config "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_FAAD" "y"
 # silently drop BR2_PACKAGE_POPPLER along with everything below it.
 append_config "BR2_PACKAGE_POPPLER" "y"
 append_config "BR2_PACKAGE_POPPLER_UTILS" "y"
+# Notification daemon. protea-desktop owns org.freedesktop.Notifications
+# on a session bus so other apps can post notifications. Verified against
+# the real buildroot/buildroot tag 2025.02.18 package/dbus/Config.in and
+# dbus.mk: dbus 1.14.10 (autotools), which installs dbus-daemon,
+# dbus-run-session and dbus-uuidgen. Only needs threads + MMU, both met by
+# this x86_64 glibc toolchain. Also installs S30dbus-daemon (system bus),
+# which is harmless here.
+append_config "BR2_PACKAGE_DBUS" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_GRUB2" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_INITRD" "y"
