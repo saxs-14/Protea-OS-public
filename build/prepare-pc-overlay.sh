@@ -218,6 +218,42 @@ Categories=Office;Calendar;
 Terminal=false
 EOF
 
+cat > "${APPS_DIR}/protea-devtools.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Dev Tools
+GenericName=Developer Tools
+Comment=Device diagnostics and a one-shot shell command runner for Protea OS
+Exec=protea-desktop --app devtools
+Icon=utilities-terminal
+Categories=Development;System;
+Terminal=false
+EOF
+
+cat > "${APPS_DIR}/protea-photos.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Photos
+GenericName=Image Viewer
+Comment=Browse, view and rotate JPEG/PNG images for Protea OS
+Exec=protea-desktop --app photos
+Icon=image-viewer
+Categories=Graphics;Viewer;
+Terminal=false
+EOF
+
+cat > "${APPS_DIR}/protea-pdfviewer.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=PDF Viewer
+GenericName=Document Viewer
+Comment=View PDF documents page by page for Protea OS
+Exec=protea-desktop --app pdfviewer
+Icon=application-pdf
+Categories=Office;Viewer;
+Terminal=false
+EOF
+
 cat > "${APPS_DIR}/mmino.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

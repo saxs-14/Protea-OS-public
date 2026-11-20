@@ -134,6 +134,22 @@ append_config "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MPG123" "y"
 append_config "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLAC" "y"
 append_config "BR2_PACKAGE_GST1_PLUGINS_BAD" "y"
 append_config "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_FAAD" "y"
+# PDF Viewer. Verified against the real buildroot/buildroot tag
+# 2025.02.18 package/poppler/Config.in and poppler.mk (not "master").
+# poppler.mk enables its own GLib bindings automatically whenever
+# BR2_PACKAGE_LIBGLIB2=y (already on via GTK4/GStreamer) - there is no
+# separate "glib" sub-option to set here, unlike the GStreamer plugin
+# sets above. POPPLER_UTILS is the part actually used: the Rust side
+# shells out to pdftoppm to rasterise a page to PNG and displays it the
+# same way Photos already does, rather than binding libpoppler-glib
+# directly from Rust - poppler-rs is a far less-proven dependency in
+# this codebase than gstreamer-rs already is, so this sidesteps that
+# risk entirely. POPPLER itself depends on BR2_INSTALL_LIBSTDCPP (C++)
+# and gcc >= 7, neither explicitly set anywhere in this file before now
+# - if either is unmet on this external toolchain, olddefconfig will
+# silently drop BR2_PACKAGE_POPPLER along with everything below it.
+append_config "BR2_PACKAGE_POPPLER" "y"
+append_config "BR2_PACKAGE_POPPLER_UTILS" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_GRUB2" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_INITRD" "y"

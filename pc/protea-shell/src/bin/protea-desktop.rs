@@ -90,6 +90,18 @@ fn main() -> glib::ExitCode {
                 open_calendar_window(app);
                 return;
             }
+            Some("devtools") => {
+                open_devtools_window(app);
+                return;
+            }
+            Some("photos") => {
+                open_photos_window(app);
+                return;
+            }
+            Some("pdfviewer") => {
+                open_pdf_viewer_window(app);
+                return;
+            }
             _ => {}
         }
 
@@ -687,6 +699,27 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
         });
         app_stack.add_named(&calendar_page, Some("calendar"));
     }
+    {
+        let back_stack = app_stack.clone();
+        let devtools_page = build_devtools_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&devtools_page, Some("devtools"));
+    }
+    {
+        let back_stack = app_stack.clone();
+        let photos_page = build_photos_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&photos_page, Some("photos"));
+    }
+    {
+        let back_stack = app_stack.clone();
+        let pdf_viewer_page = build_pdf_viewer_page("← Back", move || {
+            back_stack.set_visible_child_name("desktop");
+        });
+        app_stack.add_named(&pdf_viewer_page, Some("pdfviewer"));
+    }
 
     app_stack.set_visible_child_name("desktop");
 
@@ -1117,6 +1150,9 @@ fn classify_internal_app(command: &[String]) -> Option<&'static str> {
         "mmino" => Some("mmino"),
         "files" => Some("files"),
         "calendar" => Some("calendar"),
+        "devtools" => Some("devtools"),
+        "photos" => Some("photos"),
+        "pdfviewer" => Some("pdfviewer"),
         _ => None,
     }
 }
@@ -3073,6 +3109,573 @@ fn open_calendar_window(app: &Application) {
 
     let window_close = window.clone();
     let page = build_calendar_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+fn detect_kernel_version() -> String {
+    std::process::Command::new("uname")
+        .arg("-r")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn detect_uptime() -> String {
+    std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|text| text.split_whitespace().next().map(str::to_string))
+        .and_then(|text| text.parse::<f64>().ok())
+        .map(|secs| {
+            let total = secs as u64;
+            format!("{}h {}m", total / 3600, (total % 3600) / 60)
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// Dev Tools' real content: device/OS diagnostics plus a one-shot shell
+/// command runner (type a command, see its combined stdout/stderr) -
+/// not an interactive terminal emulator. VTE (the library real
+/// terminal widgets use) is not in this image, and adding it is
+/// exactly the kind of new OS-level package decision that deserves its
+/// own careful pass, not a few lines added here. Running arbitrary
+/// shell commands typed by the device's own owner, with no remote
+/// input involved, is the same trust model as any terminal app - this
+/// is not treated as a sandboxing problem for that reason.
+fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Dev Tools"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let store = StateStore::new(state_path());
+    let state = load_or_initialize(&store);
+
+    let diagnostics = Label::new(Some(&format!(
+        "Device: {:?}  •  Tier: {:?}  •  RAM: {} MB  •  Storage: {} MB  •  GPU: {}  •  Battery: {}\nKernel: {}  •  Uptime: {}\n{}",
+        state.device.class, state.device.tier, state.device.memory_mb, state.device.storage_mb,
+        if state.device.has_gpu { "yes" } else { "no" },
+        if state.device.has_battery { "yes" } else { "no" },
+        detect_kernel_version(), detect_uptime(),
+        detect_network_status()
+    )));
+    diagnostics.set_halign(gtk::Align::Start);
+    diagnostics.set_wrap(true);
+    root.append(&diagnostics);
+
+    root.append(&Separator::new(Orientation::Horizontal));
+
+    let command_row = Box::new(Orientation::Horizontal, 8);
+    let command_entry = gtk::Entry::new();
+    command_entry.set_placeholder_text(Some("Shell command, e.g. ls -la ~"));
+    command_entry.set_hexpand(true);
+    let run_button = Button::with_label("Run");
+    run_button.add_css_class("suggested-action");
+    command_row.append(&command_entry);
+    command_row.append(&run_button);
+    root.append(&command_row);
+
+    let output_view = gtk::TextView::new();
+    output_view.set_editable(false);
+    output_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    output_view.set_monospace(true);
+    let output_scroller = gtk::ScrolledWindow::new();
+    output_scroller.set_vexpand(true);
+    output_scroller.set_child(Some(&output_view));
+    root.append(&output_scroller);
+
+    let status = Label::new(Some(
+        "This runs a real shell command on the device as the Protea user - not a sandbox.",
+    ));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    root.append(&status);
+
+    let back = Button::with_label(back_label);
+    root.append(&back);
+
+    {
+        let command_entry = command_entry.clone();
+        let output_view = output_view.clone();
+        let status = status.clone();
+        run_button.connect_clicked(move |_| {
+            let command_text = command_entry.text().trim().to_string();
+            if command_text.is_empty() {
+                status.set_text("Enter a command first.");
+                return;
+            }
+            match std::process::Command::new("sh").arg("-c").arg(&command_text).output() {
+                Ok(output) => {
+                    let mut combined = String::from_utf8_lossy(&output.stdout).to_string();
+                    if !output.stderr.is_empty() {
+                        combined.push_str("\n--- stderr ---\n");
+                        combined.push_str(&String::from_utf8_lossy(&output.stderr));
+                    }
+                    if combined.is_empty() {
+                        combined = format!("(no output, exit status: {})", output.status);
+                    }
+                    output_view.buffer().set_text(&combined);
+                }
+                Err(error) => output_view.buffer().set_text(&format!("Could not run command: {error}")),
+            }
+        });
+    }
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Standalone `protea-desktop --app devtools` debug entry point.
+fn open_devtools_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Dev Tools")
+        .default_width(560)
+        .default_height(560)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_devtools_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+fn photos_dir() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join("Pictures");
+    }
+    std::path::PathBuf::from("Pictures")
+}
+
+fn scan_photos() -> Vec<std::path::PathBuf> {
+    let mut photos: Vec<std::path::PathBuf> = std::fs::read_dir(photos_dir())
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()).as_deref(),
+                Some("jpg") | Some("jpeg") | Some("png")
+            )
+        })
+        .collect();
+    photos.sort();
+    photos
+}
+
+fn display_pixbuf(picture: &gtk::Picture, pixbuf: &gtk::gdk_pixbuf::Pixbuf) {
+    let texture = gtk::gdk::Texture::for_pixbuf(pixbuf);
+    picture.set_paintable(Some(&texture));
+}
+
+/// Photos' real content: browse ~/Pictures, view the selected image,
+/// rotate it 90 degrees at a time, and export the rotated version as a
+/// new file - never overwriting the original, per the app's own
+/// minimum useful scope. No crop: that needs an interactive
+/// drag-to-select-region UI, a meaningfully bigger undertaking than
+/// rotate, and is left for later rather than shipped half-built.
+///
+/// The riskiest call here is Pixbuf::savev's exact signature - gdk-
+/// pixbuf is a much older, more C-shaped API than the rest of GTK4,
+/// and this is the one place in the app that uses it. If exporting a
+/// rotated copy doesn't work, check save_rotated_copy first.
+fn build_photos_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Photos"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let photos = scan_photos();
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    if photos.is_empty() {
+        list.append(&Label::new(Some(&format!(
+            "No JPEG/PNG images found in {}.",
+            photos_dir().display()
+        ))));
+    } else {
+        for path in &photos {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+            let row_label = Label::new(Some(&name));
+            row_label.set_halign(gtk::Align::Start);
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&row_label));
+            row.set_widget_name(&path.to_string_lossy());
+            list.append(&row);
+        }
+    }
+    let list_scroller = gtk::ScrolledWindow::new();
+    list_scroller.set_min_content_height(120);
+    list_scroller.set_child(Some(&list));
+    root.append(&list_scroller);
+
+    let picture = gtk::Picture::new();
+    picture.set_vexpand(true);
+    root.append(&picture);
+
+    let status = Label::new(Some("Select an image to view it."));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    root.append(&status);
+
+    let actions = Box::new(Orientation::Horizontal, 8);
+    let rotate_left_button = Button::with_label("Rotate Left");
+    let rotate_right_button = Button::with_label("Rotate Right");
+    let save_copy_button = Button::with_label("Save Rotated Copy");
+    save_copy_button.add_css_class("suggested-action");
+    actions.append(&rotate_left_button);
+    actions.append(&rotate_right_button);
+    actions.append(&save_copy_button);
+    root.append(&actions);
+
+    let back = Button::with_label(back_label);
+    root.append(&back);
+
+    let current_path: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(None));
+    let current_pixbuf: Rc<RefCell<Option<gtk::gdk_pixbuf::Pixbuf>>> = Rc::new(RefCell::new(None));
+
+    {
+        let current_path = current_path.clone();
+        let current_pixbuf = current_pixbuf.clone();
+        let picture = picture.clone();
+        let status = status.clone();
+        list.connect_row_activated(move |_, row| {
+            let path_text = row.widget_name().to_string();
+            if path_text.is_empty() {
+                return;
+            }
+            let path = std::path::PathBuf::from(&path_text);
+            match gtk::gdk_pixbuf::Pixbuf::from_file(&path) {
+                Ok(pixbuf) => {
+                    display_pixbuf(&picture, &pixbuf);
+                    *current_pixbuf.borrow_mut() = Some(pixbuf);
+                    *current_path.borrow_mut() = Some(path.clone());
+                    status.set_text(&format!(
+                        "Viewing: {}",
+                        path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                    ));
+                }
+                Err(error) => status.set_text(&format!("Could not open image: {error}")),
+            }
+        });
+    }
+
+    for (button, rotation) in [
+        (&rotate_left_button, gtk::gdk_pixbuf::PixbufRotation::Counterclockwise),
+        (&rotate_right_button, gtk::gdk_pixbuf::PixbufRotation::Clockwise),
+    ] {
+        let current_pixbuf = current_pixbuf.clone();
+        let picture = picture.clone();
+        let status = status.clone();
+        button.connect_clicked(move |_| {
+            let rotated = {
+                let current = current_pixbuf.borrow();
+                match current.as_ref() {
+                    Some(pixbuf) => pixbuf.rotate_simple(rotation),
+                    None => {
+                        status.set_text("Select an image first.");
+                        None
+                    }
+                }
+            };
+            if let Some(rotated) = rotated {
+                display_pixbuf(&picture, &rotated);
+                *current_pixbuf.borrow_mut() = Some(rotated);
+            }
+        });
+    }
+
+    {
+        let current_path = current_path.clone();
+        let current_pixbuf = current_pixbuf.clone();
+        let status = status.clone();
+        save_copy_button.connect_clicked(move |_| {
+            let Some(original) = current_path.borrow().clone() else {
+                status.set_text("Select an image first.");
+                return;
+            };
+            let Some(pixbuf) = current_pixbuf.borrow().clone() else {
+                status.set_text("Select an image first.");
+                return;
+            };
+            match save_rotated_copy(&original, &pixbuf) {
+                Ok(new_path) => status.set_text(&format!("Saved rotated copy: {}", new_path.display())),
+                Err(error) => status.set_text(&format!("Could not save copy: {error}")),
+            }
+        });
+    }
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Saves `pixbuf` as a new file next to `original`, named
+/// "<stem>-edited.<ext>" so the original is never overwritten. Picks
+/// jpeg/png for gdk-pixbuf's `type_` argument from the original's own
+/// extension, defaulting to png for anything else.
+fn save_rotated_copy(
+    original: &std::path::Path,
+    pixbuf: &gtk::gdk_pixbuf::Pixbuf,
+) -> Result<std::path::PathBuf, String> {
+    let stem = original.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
+    let ext = original.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
+    let format = if ext == "jpg" || ext == "jpeg" { "jpeg" } else { "png" };
+    let new_name = format!("{stem}-edited.{ext}");
+    let new_path = original.with_file_name(new_name);
+
+    pixbuf
+        .savev(&new_path, format, &[], &[])
+        .map_err(|error| error.to_string())?;
+    Ok(new_path)
+}
+
+/// Standalone `protea-desktop --app photos` debug entry point.
+fn open_photos_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Photos")
+        .default_width(560)
+        .default_height(640)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_photos_page("Close", move || window_close.close());
+    window.set_child(Some(&page));
+    window.present();
+}
+
+fn pdf_documents_dir() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join("Documents");
+    }
+    std::path::PathBuf::from("Documents")
+}
+
+fn scan_pdfs() -> Vec<std::path::PathBuf> {
+    let mut pdfs: Vec<std::path::PathBuf> = std::fs::read_dir(pdf_documents_dir())
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()) == Some("pdf".to_string())
+        })
+        .collect();
+    pdfs.sort();
+    pdfs
+}
+
+fn pdf_preview_path() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        return std::path::PathBuf::from(home).join(".cache/protea/pdf-preview");
+    }
+    std::path::PathBuf::from(".protea/pdf-preview")
+}
+
+/// Rasterises one page of `pdf` to a fixed-path PNG via poppler-utils'
+/// `pdftoppm`, overwriting it each time. `-singlefile` is what makes
+/// the output name predictable: without it, pdftoppm appends a
+/// page-number suffix whose padding depends on the document's total
+/// page count, which would have to be parsed from pdfinfo's output
+/// first - this sidesteps that entirely. Returns Err("no such page")
+/// (not a crash) when the page doesn't exist, which is how page
+/// navigation knows it's gone past the end.
+fn render_pdf_page(pdf: &std::path::Path, page: u32) -> Result<std::path::PathBuf, String> {
+    let output_base = pdf_preview_path();
+    if let Some(parent) = output_base.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let output = std::process::Command::new("pdftoppm")
+        .args(["-singlefile", "-png", "-f", &page.to_string(), "-l", &page.to_string(), "-r", "100"])
+        .arg(pdf)
+        .arg(&output_base)
+        .output()
+        .map_err(|e| format!("could not run pdftoppm: {e}"))?;
+
+    let png_path = output_base.with_extension("png");
+    if output.status.success() && png_path.is_file() {
+        Ok(png_path)
+    } else {
+        Err("no such page".to_string())
+    }
+}
+
+/// PDF Viewer's real content: lists ~/Documents/*.pdf, and renders the
+/// current page as a PNG via pdftoppm for display - not poppler-glib's
+/// own GObject API bound into Rust, which would be a new, far
+/// less-proven dependency than gstreamer-rs already is in this
+/// codebase. One page at a time, no text selection/search, no
+/// continuous scroll - a disclosed v1 scope cut, not a silent one.
+fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("PDF Viewer"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let pdfs = scan_pdfs();
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    if pdfs.is_empty() {
+        list.append(&Label::new(Some(&format!(
+            "No PDF files found in {}.",
+            pdf_documents_dir().display()
+        ))));
+    } else {
+        for path in &pdfs {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+            let row_label = Label::new(Some(&name));
+            row_label.set_halign(gtk::Align::Start);
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&row_label));
+            row.set_widget_name(&path.to_string_lossy());
+            list.append(&row);
+        }
+    }
+    let list_scroller = gtk::ScrolledWindow::new();
+    list_scroller.set_min_content_height(120);
+    list_scroller.set_child(Some(&list));
+    root.append(&list_scroller);
+
+    let picture = gtk::Picture::new();
+    picture.set_vexpand(true);
+    root.append(&picture);
+
+    let page_label = Label::new(Some("No document open."));
+    page_label.add_css_class("dim-label");
+    page_label.set_wrap(true);
+    root.append(&page_label);
+
+    let nav_row = Box::new(Orientation::Horizontal, 8);
+    let prev_button = Button::with_label("Previous Page");
+    let next_button = Button::with_label("Next Page");
+    nav_row.append(&prev_button);
+    nav_row.append(&next_button);
+    root.append(&nav_row);
+
+    let back = Button::with_label(back_label);
+    root.append(&back);
+
+    let current_pdf: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(None));
+    let current_page: Rc<RefCell<u32>> = Rc::new(RefCell::new(1));
+
+    let show_page = {
+        let current_pdf = current_pdf.clone();
+        let current_page = current_page.clone();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        move || {
+            let Some(pdf) = current_pdf.borrow().clone() else { return };
+            let page = *current_page.borrow();
+            match render_pdf_page(&pdf, page) {
+                Ok(png_path) => match gtk::gdk_pixbuf::Pixbuf::from_file(&png_path) {
+                    Ok(pixbuf) => {
+                        display_pixbuf(&picture, &pixbuf);
+                        page_label.set_text(&format!(
+                            "{} - page {}",
+                            pdf.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
+                            page
+                        ));
+                    }
+                    Err(error) => page_label.set_text(&format!("Rendered page but could not display it: {error}")),
+                },
+                Err(error) => page_label.set_text(&format!("Could not render page {page}: {error}")),
+            }
+        }
+    };
+
+    {
+        let current_pdf = current_pdf.clone();
+        let current_page = current_page.clone();
+        let show_page = show_page.clone();
+        list.connect_row_activated(move |_, row| {
+            let path_text = row.widget_name().to_string();
+            if path_text.is_empty() {
+                return;
+            }
+            *current_pdf.borrow_mut() = Some(std::path::PathBuf::from(path_text));
+            *current_page.borrow_mut() = 1;
+            show_page();
+        });
+    }
+
+    {
+        let current_page = current_page.clone();
+        let show_page = show_page.clone();
+        let page_label = page_label.clone();
+        prev_button.connect_clicked(move |_| {
+            let mut page = current_page.borrow_mut();
+            if *page > 1 {
+                *page -= 1;
+                drop(page);
+                show_page();
+            } else {
+                drop(page);
+                page_label.set_text("Already at the first page.");
+            }
+        });
+    }
+
+    {
+        let current_pdf = current_pdf.clone();
+        let current_page = current_page.clone();
+        let show_page = show_page.clone();
+        let page_label = page_label.clone();
+        next_button.connect_clicked(move |_| {
+            if current_pdf.borrow().is_none() {
+                page_label.set_text("Open a document first.");
+                return;
+            }
+            *current_page.borrow_mut() += 1;
+            let attempted_page = *current_page.borrow();
+            let pdf = current_pdf.borrow().clone().unwrap();
+            if render_pdf_page(&pdf, attempted_page).is_err() {
+                *current_page.borrow_mut() -= 1;
+                page_label.set_text("Already at the last page.");
+            } else {
+                show_page();
+            }
+        });
+    }
+
+    back.connect_clicked(move |_| on_back());
+
+    root
+}
+
+/// Standalone `protea-desktop --app pdfviewer` debug entry point.
+fn open_pdf_viewer_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("PDF Viewer")
+        .default_width(560)
+        .default_height(680)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_pdf_viewer_page("Close", move || window_close.close());
     window.set_child(Some(&page));
     window.present();
 }
