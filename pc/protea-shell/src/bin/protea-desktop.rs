@@ -9,7 +9,7 @@ use gtk::{
     StackTransitionType, ToggleButton,
 };
 use protea_core::{
-    AudioFormat, AudioTrack, DeviceClass, DeviceProfile, HardwareTier, PlaybackQueue,
+    AudioFormat, AudioTrack, DeviceClass, DeviceProfile, HardwareTier, ModePolicy, PlaybackQueue,
     PlaybackState, Permission, ProteaIdentity, ProteaMode, ProteaState, StateStore,
 };
 
@@ -792,8 +792,21 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
 
     {
         let clock = clock.clone();
+        // The one always-running, non-essential periodic timer in this
+        // app (the running-apps reaper above is essential bookkeeping,
+        // not optional) - allow_background_sync's real wiring. Ticks
+        // every second either way; only the UPDATE is throttled to
+        // every 30th tick when the current mode disables background
+        // sync (Gaming), rather than freezing the clock outright.
+        let tick: Rc<RefCell<u32>> = Rc::new(RefCell::new(0));
         glib::timeout_add_seconds_local(1, move || {
-            clock.set_text(&current_datetime_string());
+            let interval = if current_mode_policy().allow_background_sync { 1 } else { 30 };
+            let mut count = tick.borrow_mut();
+            *count += 1;
+            if *count >= interval {
+                clock.set_text(&current_datetime_string());
+                *count = 0;
+            }
             glib::ControlFlow::Continue
         });
     }
@@ -951,6 +964,32 @@ fn load_or_initialize(store: &StateStore) -> ProteaState {
     state.permissions.grant(Permission::Network);
     let _ = store.save(&state);
     state
+}
+
+/// Reads the saved state fresh (same pattern as everywhere else in this
+/// file - there is no shared in-memory "current mode" to consult) and
+/// returns its ModePolicy. Defaults to Desktop's policy if the state
+/// file can't be read, rather than guessing performance/battery bias.
+fn current_mode_policy() -> ModePolicy {
+    StateStore::new(state_path())
+        .load()
+        .map(|state| state.mode_policy())
+        .unwrap_or_else(|_| ModePolicy::for_mode(ProteaMode::Desktop))
+}
+
+/// Shows `message` on `status` unless the *current* mode's policy
+/// suppresses non-essential notifications (Gaming/Dev) - the real
+/// wiring for ModePolicy::suppress_nonessential_notifications, which
+/// otherwise has nothing in this app to act on it. Pass
+/// `essential: true` for errors and action-required prompts ("Select
+/// something first") - those always show regardless of mode, since
+/// suppressing them would make an app wrongly look broken or silently
+/// do nothing. Pass `false` only for routine "it worked" confirmations
+/// ("Saved.", "Copied to X").
+fn notify(status: &Label, message: &str, essential: bool) {
+    if essential || !current_mode_policy().suppress_nonessential_notifications {
+        status.set_text(message);
+    }
 }
 
 fn detect_memory_mb() -> u64 {
@@ -1564,7 +1603,7 @@ fn build_settings_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
 
         match save_store.save(&current) {
             Ok(()) => {
-                save_info.set_text("Settings saved locally.");
+                notify(&save_info, "Settings saved locally.", false);
                 apply_css();
             }
             Err(error) => save_info.set_text(&format!("Could not save settings: {error:?}")),
@@ -1645,7 +1684,7 @@ fn build_notes_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text.as_str()) {
-            Ok(()) => save_status.set_text("Saved."),
+            Ok(()) => notify(&save_status, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -1840,7 +1879,7 @@ fn build_document_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text.as_str()) {
-            Ok(()) => save_status.set_text("Saved (text only; formatting is session-only)."),
+            Ok(()) => notify(&save_status, "Saved (text only; formatting is session-only).", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -1982,11 +2021,11 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
                 }
             }
         }
-        recalc_status.set_text(if errors == 0 {
-            "Recalculated."
+        if errors == 0 {
+            notify(&recalc_status, "Recalculated.", false);
         } else {
-            "Recalculated with one or more #ERR cells - check formula syntax and cell refs."
-        });
+            recalc_status.set_text("Recalculated with one or more #ERR cells - check formula syntax and cell refs.");
+        }
     });
 
     let save_cells = cells.clone();
@@ -2005,7 +2044,7 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text) {
-            Ok(()) => save_status.set_text("Saved."),
+            Ok(()) => notify(&save_status, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -2794,7 +2833,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             }
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::copy(&source, &dest) {
-                Ok(_) => status.set_text(&format!("Copied to {}", dest.display())),
+                Ok(_) => notify(&status, &format!("Copied to {}", dest.display()), false),
                 Err(error) => status.set_text(&format!("Could not copy: {error}")),
             }
         });
@@ -2820,7 +2859,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::rename(&source, &dest) {
                 Ok(()) => {
-                    status.set_text(&format!("Moved to {}", dest.display()));
+                    notify(&status, &format!("Moved to {}", dest.display()), false);
                     refresh();
                 }
                 Err(error) => status.set_text(&format!(
@@ -3415,7 +3454,7 @@ fn build_photos_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
                 return;
             };
             match save_rotated_copy(&original, &pixbuf) {
-                Ok(new_path) => status.set_text(&format!("Saved rotated copy: {}", new_path.display())),
+                Ok(new_path) => notify(&status, &format!("Saved rotated copy: {}", new_path.display()), false),
                 Err(error) => status.set_text(&format!("Could not save copy: {error}")),
             }
         });
@@ -3766,12 +3805,19 @@ fn request_power_action(action: &str) {
     dialog.present();
 }
 
+/// Derives the power-profile string from protea_core's own ModePolicy
+/// instead of a second, separate mode->profile mapping that used to
+/// live only here - same four results as before (Desktop=balanced,
+/// Office=power-saver, Gaming/Dev=performance), but now genuinely read
+/// from the policy struct rather than coincidentally agreeing with it.
 fn apply_mode_policy(mode: ProteaMode) {
-    let profile = match mode {
-        ProteaMode::Desktop => "balanced",
-        ProteaMode::Office => "power-saver",
-        ProteaMode::Gaming => "performance",
-        ProteaMode::Dev => "performance",
+    let policy = ModePolicy::for_mode(mode);
+    let profile = if policy.prefer_performance {
+        "performance"
+    } else if policy.prefer_battery {
+        "power-saver"
+    } else {
+        "balanced"
     };
 
     let result = std::process::Command::new("powerprofilesctl")

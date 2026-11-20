@@ -21,6 +21,7 @@ This document records what is actually implemented in the repository. It deliber
 - Real local state loading and saving.
 - Hardware detection for RAM, root filesystem storage, DRM GPU presence, and battery presence.
 - Desktop/Office/Gaming/Dev mode controls, including a live taskbar mode indicator and Dev-only on-screen diagnostics.
+- ModePolicy's four fields are now genuinely wired into behavior, not just tested data: `prefer_performance`/`prefer_battery` drive the actual power-profile choice (apply_mode_policy reads them from ModePolicy directly instead of a second, separate mapping); `allow_background_sync` throttles the taskbar clock from 1-second to 30-second updates in Gaming mode (the one always-running, non-essential periodic timer in the app); `suppress_nonessential_notifications` suppresses routine "it worked" confirmations (Saved./Copied to X/Recalculated.) across Settings/Notes/Documents/Spreadsheet/Files/Photos in Gaming/Dev mode, while errors and action-required prompts always show regardless of mode.
 - Best-effort Linux power-profile switching through powerprofilesctl.
 - Application discovery from standard .desktop application directories.
 - Application launch through discovered desktop entries.
