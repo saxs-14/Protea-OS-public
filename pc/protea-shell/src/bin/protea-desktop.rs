@@ -439,7 +439,12 @@ fn build_lock_page(state: &ProteaState) -> (Box, Button) {
     (page, sign_in_button)
 }
 
-fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label) -> (Box, Button) {
+fn build_desktop_page(
+    app_stack: &Stack,
+    state: &ProteaState,
+    tray_mode: &Label,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> (Box, Button) {
     let content = Box::new(Orientation::Vertical, 18);
     content.set_vexpand(true);
     content.set_margin_top(32);
@@ -569,10 +574,10 @@ fn build_desktop_page(app_stack: &Stack, state: &ProteaState, tray_mode: &Label)
         request_power_action("poweroff");
     });
 
-    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel, &office_panel);
-    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel, &office_panel);
-    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel, &office_panel);
-    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel, &office_panel);
+    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
+    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
+    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
+    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel, &office_panel, show_toast);
 
     apply_mode_policy(state.mode);
 
@@ -590,6 +595,7 @@ fn wire_mode_button(
     tray_mode: &Label,
     dev_panel: &Box,
     office_panel: &Box,
+    show_toast: Rc<dyn Fn(&str)>,
 ) {
     let store = StateStore::new(state_path());
     let status = status.clone();
@@ -611,6 +617,10 @@ fn wire_mode_button(
             tray_mode.set_text(&format!("{:?}", current.mode));
             dev_panel.set_visible(current.mode == ProteaMode::Dev);
             office_panel.set_visible(current.mode == ProteaMode::Office);
+            // The policy check uses the NEW mode (just saved above), so
+            // switching INTO Gaming/Dev never announces itself - only
+            // switching OUT of them (into Desktop/Office) does.
+            toast_if_allowed(&*show_toast, &format!("Switched to {:?} mode", current.mode));
         }
     });
 }
@@ -625,10 +635,47 @@ fn wire_mode_button(
 /// could not focus/restore another client's window anyway (see
 /// docs/IMPLEMENTATION-STATUS.md). The `--app` entry points still exist
 /// standalone for debugging (see open_settings_window and friends).
-fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
+fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     let page = Box::new(Orientation::Vertical, 0);
     page.set_hexpand(true);
     page.set_vexpand(true);
+
+    // Toast overlay: a transient banner visible above whichever app
+    // page is open - the real UI for suppress_nonessential_
+    // notifications, which otherwise had nothing to render into. Built
+    // first so show_toast can be cloned into every page builder below.
+    let toast_label = Label::new(None);
+    toast_label.add_css_class("protea-toast");
+    let toast_revealer = Revealer::new();
+    toast_revealer.set_transition_type(RevealerTransitionType::SlideDown);
+    toast_revealer.set_transition_duration(200);
+    toast_revealer.set_reveal_child(false);
+    toast_revealer.set_child(Some(&toast_label));
+    toast_revealer.set_valign(gtk::Align::Start);
+    toast_revealer.set_halign(gtk::Align::Center);
+    toast_revealer.set_margin_top(16);
+
+    let toast_hide_timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
+    let show_toast: Rc<dyn Fn(&str)> = {
+        let toast_label = toast_label.clone();
+        let toast_revealer = toast_revealer.clone();
+        let toast_hide_timer = toast_hide_timer.clone();
+        Rc::new(move |message: &str| {
+            toast_label.set_text(message);
+            toast_revealer.set_reveal_child(true);
+            if let Some(previous) = toast_hide_timer.borrow_mut().take() {
+                previous.remove();
+            }
+            let toast_revealer = toast_revealer.clone();
+            let toast_hide_timer_for_tick = toast_hide_timer.clone();
+            let source = glib::timeout_add_local(std::time::Duration::from_millis(3000), move || {
+                toast_revealer.set_reveal_child(false);
+                *toast_hide_timer_for_tick.borrow_mut() = None;
+                glib::ControlFlow::Break
+            });
+            *toast_hide_timer.borrow_mut() = Some(source);
+        })
+    };
 
     let app_stack = Stack::new();
     app_stack.set_hexpand(true);
@@ -640,21 +687,26 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     // build_desktop_page can wire the mode buttons to keep it live.
     let tray_mode = Label::new(Some(&format!("{:?}", state.mode)));
 
-    let (desktop_page, desktop_start_button) = build_desktop_page(&app_stack, state, &tray_mode);
+    let (desktop_page, desktop_start_button) =
+        build_desktop_page(&app_stack, state, &tray_mode, show_toast.clone());
     app_stack.add_named(&desktop_page, Some("desktop"));
 
     {
         let back_stack = app_stack.clone();
-        let settings_page = build_settings_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let settings_page = build_settings_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&settings_page, Some("settings"));
     }
     {
         let back_stack = app_stack.clone();
-        let notes_page = build_notes_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let notes_page = build_notes_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&notes_page, Some("notes"));
     }
     {
@@ -666,16 +718,20 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     }
     {
         let back_stack = app_stack.clone();
-        let document_page = build_document_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let document_page = build_document_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&document_page, Some("documents"));
     }
     {
         let back_stack = app_stack.clone();
-        let spreadsheet_page = build_spreadsheet_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let spreadsheet_page = build_spreadsheet_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&spreadsheet_page, Some("spreadsheet"));
     }
     {
@@ -687,9 +743,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     }
     {
         let back_stack = app_stack.clone();
-        let files_page = build_files_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let files_page = build_files_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&files_page, Some("files"));
     }
     {
@@ -708,9 +766,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
     }
     {
         let back_stack = app_stack.clone();
-        let photos_page = build_photos_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let photos_page = build_photos_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            show_toast.clone(),
+        );
         app_stack.add_named(&photos_page, Some("photos"));
     }
     {
@@ -844,7 +904,10 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> Box {
         open_app_launcher(&start_app, start_running.clone(), &start_running_box, &start_app_stack);
     });
 
-    page
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&page));
+    overlay.add_overlay(&toast_revealer);
+    overlay
 }
 
 /// Reveals the bottom taskbar while the pointer is near the bottom edge of
@@ -986,9 +1049,28 @@ fn current_mode_policy() -> ModePolicy {
 /// suppressing them would make an app wrongly look broken or silently
 /// do nothing. Pass `false` only for routine "it worked" confirmations
 /// ("Saved.", "Copied to X").
-fn notify(status: &Label, message: &str, essential: bool) {
-    if essential || !current_mode_policy().suppress_nonessential_notifications {
+fn notify(status: &Label, show_toast: &dyn Fn(&str), message: &str, essential: bool) {
+    if essential {
         status.set_text(message);
+        return;
+    }
+    if !current_mode_policy().suppress_nonessential_notifications {
+        status.set_text(message);
+        show_toast(message);
+    }
+}
+
+/// Toast sink for the standalone `--app <name>` debug windows, which have
+/// no shell overlay to show a toast in.
+fn no_toast() -> Rc<dyn Fn(&str)> {
+    Rc::new(|_: &str| {})
+}
+
+/// Like notify(), for events with no natural status label to update
+/// (mode switching) - just the toast, same suppression rule.
+fn toast_if_allowed(show_toast: &dyn Fn(&str), message: &str) {
+    if !current_mode_policy().suppress_nonessential_notifications {
+        show_toast(message);
     }
 }
 
@@ -1090,6 +1172,7 @@ fn apply_css() {
         .title-1 {{ font-weight: 800; font-size: 34px; }}
         .protea-logo {{ font-weight: 900; font-size: 56px; letter-spacing: 4px; color: #f4e9c1; }}
         .protea-splash {{ background-color: #17120f; }}
+        .protea-toast {{ background-color: rgba(23,18,15,0.92); color: #f4e9c1; padding: 10px 18px; border-radius: 10px; font-weight: 600; }}
         .protea-lockscreen {{ background-color: rgba(0,0,0,0.45); }}
         .protea-lock-name {{ font-weight: 700; font-size: 22px; }}
         .protea-avatar {{ background-color: #c0453a; border-radius: 48px; color: white; font-weight: 700; font-size: 34px; }}
@@ -1481,7 +1564,11 @@ fn launch_application(command: &[String]) -> std::io::Result<std::process::Child
 /// the standalone `--app settings` debug window - `back_label`/`on_back`
 /// are the only difference between the two (switch the shell's app_stack
 /// back vs. close a real window).
-fn build_settings_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_settings_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let store = StateStore::new(state_path());
     let state = load_or_initialize(&store);
 
@@ -1572,6 +1659,7 @@ fn build_settings_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let save_name_entry = name_entry.clone();
     let save_theme_entry = theme_entry.clone();
     let save_info = info.clone();
+    let toast_1 = show_toast.clone();
     save.connect_clicked(move |_| {
         let mut current = load_or_initialize(&save_store);
 
@@ -1603,7 +1691,7 @@ fn build_settings_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
 
         match save_store.save(&current) {
             Ok(()) => {
-                notify(&save_info, "Settings saved locally.", false);
+                notify(&save_info, &*toast_1, "Settings saved locally.", false);
                 apply_css();
             }
             Err(error) => save_info.set_text(&format!("Could not save settings: {error:?}")),
@@ -1626,7 +1714,7 @@ fn open_settings_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_settings_page("Close", move || window_close.close());
+    let page = build_settings_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
@@ -1640,7 +1728,11 @@ fn notes_path() -> std::path::PathBuf {
 
 /// Notes' real content, shared by the in-shell "notes" stack page and the
 /// standalone `--app notes` debug window.
-fn build_notes_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_notes_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let path = notes_path();
 
     let root = Box::new(Orientation::Vertical, 10);
@@ -1677,6 +1769,7 @@ fn build_notes_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let save_path = path.clone();
     let save_buffer = text_view.buffer();
     let save_status = status.clone();
+    let toast_2 = show_toast.clone();
     save.connect_clicked(move |_| {
         let (start, end) = (save_buffer.start_iter(), save_buffer.end_iter());
         let text = save_buffer.text(&start, &end, false);
@@ -1684,7 +1777,7 @@ fn build_notes_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text.as_str()) {
-            Ok(()) => notify(&save_status, "Saved.", false),
+            Ok(()) => notify(&save_status, &*toast_2, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -1704,7 +1797,7 @@ fn open_notes_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_notes_page("Close", move || window_close.close());
+    let page = build_notes_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
@@ -1792,7 +1885,11 @@ fn document_path() -> std::path::PathBuf {
 /// for now - save/load round-trips plain text, same as Notes, and
 /// loses bold/italic/underline on reopen. That's a real, disclosed v1
 /// limitation, not an oversight.
-fn build_document_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_document_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let path = document_path();
 
     let root = Box::new(Orientation::Vertical, 10);
@@ -1872,6 +1969,7 @@ fn build_document_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let save_path = path.clone();
     let save_buffer = buffer.clone();
     let save_status = status.clone();
+    let toast_3 = show_toast.clone();
     save.connect_clicked(move |_| {
         let (start, end) = (save_buffer.start_iter(), save_buffer.end_iter());
         let text = save_buffer.text(&start, &end, false);
@@ -1879,7 +1977,7 @@ fn build_document_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text.as_str()) {
-            Ok(()) => notify(&save_status, "Saved (text only; formatting is session-only).", false),
+            Ok(()) => notify(&save_status, &*toast_3, "Saved (text only; formatting is session-only).", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -1899,7 +1997,7 @@ fn open_document_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_document_page("Close", move || window_close.close());
+    let page = build_document_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
@@ -1925,7 +2023,11 @@ fn spreadsheet_path() -> std::path::PathBuf {
 /// correctly if that other cell was already computed in an earlier
 /// pass/press. This is a real v1 limitation, chosen over a recursive
 /// dependency engine that could not be verified without running it.
-fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_spreadsheet_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let root = Box::new(Orientation::Vertical, 10);
     root.set_margin_top(16);
     root.set_margin_bottom(16);
@@ -1997,6 +2099,7 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
 
     let recalc_cells = cells.clone();
     let recalc_status = status.clone();
+    let toast_4 = show_toast.clone();
     recalculate.connect_clicked(move |_| {
         let get_cell_value = |col: usize, row: usize| -> f64 {
             recalc_cells
@@ -2022,7 +2125,7 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
             }
         }
         if errors == 0 {
-            notify(&recalc_status, "Recalculated.", false);
+            notify(&recalc_status, &*toast_4, "Recalculated.", false);
         } else {
             recalc_status.set_text("Recalculated with one or more #ERR cells - check formula syntax and cell refs.");
         }
@@ -2030,6 +2133,7 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
 
     let save_cells = cells.clone();
     let save_status = status.clone();
+    let toast_5 = show_toast.clone();
     save.connect_clicked(move |_| {
         let mut lines = Vec::with_capacity(SPREADSHEET_ROWS);
         for row in 0..SPREADSHEET_ROWS {
@@ -2044,7 +2148,7 @@ fn build_spreadsheet_page(back_label: &str, on_back: impl Fn() + 'static) -> Box
             let _ = std::fs::create_dir_all(parent);
         }
         match std::fs::write(&save_path, text) {
-            Ok(()) => notify(&save_status, "Saved.", false),
+            Ok(()) => notify(&save_status, &*toast_5, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
         }
     });
@@ -2064,7 +2168,7 @@ fn open_spreadsheet_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_spreadsheet_page("Close", move || window_close.close());
+    let page = build_spreadsheet_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
@@ -2512,7 +2616,11 @@ fn list_directory(dir: &std::path::Path) -> Vec<(String, bool)> {
 /// form); move uses std::fs::rename, which also works on directories
 /// but only within the same filesystem - both limitations are
 /// disclosed in the status line when they're hit, not hidden.
-fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_files_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let root = Box::new(Orientation::Vertical, 10);
     root.set_margin_top(16);
     root.set_margin_bottom(16);
@@ -2816,6 +2924,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
         let selected_name = selected_name.clone();
         let destination_entry = destination_entry.clone();
         let status = status.clone();
+        let toast_6 = show_toast.clone();
         copy_button.connect_clicked(move |_| {
             let Some(name) = selected_name.borrow().clone() else {
                 status.set_text("Select something to copy first.");
@@ -2833,7 +2942,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             }
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::copy(&source, &dest) {
-                Ok(_) => notify(&status, &format!("Copied to {}", dest.display()), false),
+                Ok(_) => notify(&status, &*toast_6, &format!("Copied to {}", dest.display()), false),
                 Err(error) => status.set_text(&format!("Could not copy: {error}")),
             }
         });
@@ -2845,6 +2954,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
         let destination_entry = destination_entry.clone();
         let refresh = refresh.clone();
         let status = status.clone();
+        let toast_7 = show_toast.clone();
         move_button.connect_clicked(move |_| {
             let Some(name) = selected_name.borrow().clone() else {
                 status.set_text("Select something to move first.");
@@ -2859,7 +2969,7 @@ fn build_files_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::rename(&source, &dest) {
                 Ok(()) => {
-                    notify(&status, &format!("Moved to {}", dest.display()), false);
+                    notify(&status, &*toast_7, &format!("Moved to {}", dest.display()), false);
                     refresh();
                 }
                 Err(error) => status.set_text(&format!(
@@ -2884,7 +2994,7 @@ fn open_files_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_files_page("Close", move || window_close.close());
+    let page = build_files_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
@@ -3329,7 +3439,11 @@ fn display_pixbuf(picture: &gtk::Picture, pixbuf: &gtk::gdk_pixbuf::Pixbuf) {
 /// pixbuf is a much older, more C-shaped API than the rest of GTK4,
 /// and this is the one place in the app that uses it. If exporting a
 /// rotated copy doesn't work, check save_rotated_copy first.
-fn build_photos_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_photos_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    show_toast: Rc<dyn Fn(&str)>,
+) -> Box {
     let root = Box::new(Orientation::Vertical, 10);
     root.set_margin_top(16);
     root.set_margin_bottom(16);
@@ -3444,6 +3558,7 @@ fn build_photos_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
         let current_path = current_path.clone();
         let current_pixbuf = current_pixbuf.clone();
         let status = status.clone();
+        let toast_8 = show_toast.clone();
         save_copy_button.connect_clicked(move |_| {
             let Some(original) = current_path.borrow().clone() else {
                 status.set_text("Select an image first.");
@@ -3454,7 +3569,7 @@ fn build_photos_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
                 return;
             };
             match save_rotated_copy(&original, &pixbuf) {
-                Ok(new_path) => notify(&status, &format!("Saved rotated copy: {}", new_path.display()), false),
+                Ok(new_path) => notify(&status, &*toast_8, &format!("Saved rotated copy: {}", new_path.display()), false),
                 Err(error) => status.set_text(&format!("Could not save copy: {error}")),
             }
         });
@@ -3495,7 +3610,7 @@ fn open_photos_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_photos_page("Close", move || window_close.close());
+    let page = build_photos_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
 }
