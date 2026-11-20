@@ -38,7 +38,11 @@ pub fn weekday(year: i32, month: u32, day: u32) -> u32 {
 
 /// Number of days in a month (1-12) of the given year.
 pub fn days_in_month(year: i32, month: u32) -> u32 {
-    let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
     (days_from_civil(next_year, next_month, 1) - days_from_civil(year, month, 1)) as u32
 }
 
@@ -153,7 +157,10 @@ mod tests {
 
     #[test]
     fn easter_holidays_2026() {
-        assert_eq!(sa_public_holiday(2026, 4, 3).as_deref(), Some("Good Friday"));
+        assert_eq!(
+            sa_public_holiday(2026, 4, 3).as_deref(),
+            Some("Good Friday")
+        );
         assert_eq!(sa_public_holiday(2026, 4, 6).as_deref(), Some("Family Day"));
         assert_eq!(sa_public_holiday(2026, 4, 5), None);
     }
@@ -161,7 +168,10 @@ mod tests {
     #[test]
     fn good_friday_can_fall_in_march() {
         // Easter 2024 was 31 March: Good Friday 29 March, Family Day 1 April.
-        assert_eq!(sa_public_holiday(2024, 3, 29).as_deref(), Some("Good Friday"));
+        assert_eq!(
+            sa_public_holiday(2024, 3, 29).as_deref(),
+            Some("Good Friday")
+        );
         assert_eq!(sa_public_holiday(2024, 4, 1).as_deref(), Some("Family Day"));
     }
 
@@ -179,7 +189,10 @@ mod tests {
     fn observed_rule_does_not_double_up() {
         // Christmas 2022 was a Sunday; Monday 26th is Day of Goodwill
         // in its own right and keeps that name.
-        assert_eq!(sa_public_holiday(2022, 12, 26).as_deref(), Some("Day of Goodwill"));
+        assert_eq!(
+            sa_public_holiday(2022, 12, 26).as_deref(),
+            Some("Day of Goodwill")
+        );
     }
 
     #[test]

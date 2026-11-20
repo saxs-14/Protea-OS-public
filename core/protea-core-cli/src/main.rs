@@ -37,7 +37,9 @@ fn load_or_create(store: &StateStore) -> ProteaState {
         Ok(state) => state,
         Err(_) => {
             let state = new_state();
-            store.save(&state).expect("unable to save initial Protea state");
+            store
+                .save(&state)
+                .expect("unable to save initial Protea state");
             state
         }
     }
@@ -63,7 +65,10 @@ fn main() {
                 Permission::DeviceInformation,
                 Permission::AccountData,
             ] {
-                println!("{permission:?}={}", state.permissions.is_granted(permission));
+                println!(
+                    "{permission:?}={}",
+                    state.permissions.is_granted(permission)
+                );
             }
         }
         "desktop" => set_mode(&store, &mut state, ProteaMode::Desktop),
@@ -96,7 +101,14 @@ fn print_mmino_status(subcommand: &str) {
 
 fn print_status(state: &ProteaState) {
     println!("Protea OS shared core");
-    println!("identity: {}", state.identity.as_ref().map(|v| v.display_name.as_str()).unwrap_or("none"));
+    println!(
+        "identity: {}",
+        state
+            .identity
+            .as_ref()
+            .map(|v| v.display_name.as_str())
+            .unwrap_or("none")
+    );
     println!("device: {:?}", state.device.class);
     println!("tier: {:?}", state.device.tier);
     println!("memory_mb: {}", state.device.memory_mb);
@@ -115,8 +127,16 @@ fn set_mode(store: &StateStore, state: &mut ProteaState, mode: ProteaMode) {
 fn detect_memory_mb() -> u64 {
     std::fs::read_to_string("/proc/meminfo")
         .ok()
-        .and_then(|text| text.lines().find(|line| line.starts_with("MemTotal:")).map(str::to_owned))
-        .and_then(|line| line.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()))
+        .and_then(|text| {
+            text.lines()
+                .find(|line| line.starts_with("MemTotal:"))
+                .map(str::to_owned)
+        })
+        .and_then(|line| {
+            line.split_whitespace()
+                .nth(1)
+                .and_then(|v| v.parse::<u64>().ok())
+        })
         .map(|kb| kb / 1024)
         .unwrap_or(2048)
 }
@@ -124,13 +144,25 @@ fn detect_memory_mb() -> u64 {
 fn detect_gpu() -> bool {
     std::fs::read_dir("/sys/class/drm")
         .ok()
-        .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("card")))
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("card"))
+        })
         .unwrap_or(false)
 }
 
 fn detect_battery() -> bool {
     std::fs::read_dir("/sys/class/power_supply")
         .ok()
-        .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().to_ascii_uppercase().starts_with("BAT")))
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .to_ascii_uppercase()
+                    .starts_with("BAT")
+            })
+        })
         .unwrap_or(false)
 }

@@ -444,8 +444,16 @@ impl LocalLibrary {
             .filter(|t| {
                 t.title.to_ascii_lowercase().contains(&q)
                     || t.artist.to_ascii_lowercase().contains(&q)
-                    || t.album.as_deref().unwrap_or("").to_ascii_lowercase().contains(&q)
-                    || t.genre.as_deref().unwrap_or("").to_ascii_lowercase().contains(&q)
+                    || t.album
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&q)
+                    || t.genre
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&q)
             })
             .collect()
     }
@@ -474,7 +482,11 @@ impl LocalLibrary {
             .collect()
     }
 
-    pub fn create_playlist(&mut self, id: impl Into<String>, name: impl Into<String>) -> &mut Playlist {
+    pub fn create_playlist(
+        &mut self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+    ) -> &mut Playlist {
         let p_id = id.into();
         let playlist = Playlist::new(p_id.clone(), name);
         self.playlists.entry(p_id).or_insert(playlist)
@@ -510,7 +522,10 @@ impl LocalLibrary {
 
     /// Export a playlist as M3U formatted text.
     pub fn export_m3u(&self, playlist_id: &str) -> Result<String, &'static str> {
-        let playlist = self.playlists.get(playlist_id).ok_or("Playlist not found")?;
+        let playlist = self
+            .playlists
+            .get(playlist_id)
+            .ok_or("Playlist not found")?;
         let mut lines = vec!["#EXTM3U".to_string()];
         lines.push(format!("#PLAYLIST:{}", playlist.name));
 
@@ -590,7 +605,10 @@ mod tests {
         assert_eq!(AudioFormat::from_extension("wav"), AudioFormat::Wav);
         assert_eq!(AudioFormat::from_extension("ogg"), AudioFormat::Ogg);
         assert_eq!(AudioFormat::from_extension("m4a"), AudioFormat::Aac);
-        assert_eq!(AudioFormat::from_extension("xyz"), AudioFormat::Unknown("xyz".to_string()));
+        assert_eq!(
+            AudioFormat::from_extension("xyz"),
+            AudioFormat::Unknown("xyz".to_string())
+        );
 
         assert_eq!(AudioFormat::Mp3.mime_type(), "audio/mpeg");
         assert_eq!(AudioFormat::Flac.mime_type(), "audio/flac");

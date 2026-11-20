@@ -1,8 +1,8 @@
-use std::io::{self, Write};
 use protea_core::{
-    DeviceClass, DeviceProfile, HardwareTier, Permission, ProteaIdentity,
-    ProteaMode, ProteaState, StateStore,
+    DeviceClass, DeviceProfile, HardwareTier, Permission, ProteaIdentity, ProteaMode, ProteaState,
+    StateStore,
 };
+use std::io::{self, Write};
 
 fn main() {
     let store = StateStore::new(state_path());
@@ -31,10 +31,14 @@ fn main() {
 
     loop {
         print!("protea> ");
-        if io::stdout().flush().is_err() { break; }
+        if io::stdout().flush().is_err() {
+            break;
+        }
 
         let mut line = String::new();
-        if io::stdin().read_line(&mut line).is_err() { break; }
+        if io::stdin().read_line(&mut line).is_err() {
+            break;
+        }
 
         match line.trim() {
             "help" => print_help(),
@@ -88,7 +92,10 @@ fn print_status(state: &ProteaState) {
     println!("battery: {}", state.device.has_battery);
     println!("mode: {:?}", state.mode);
     if let Some(identity) = &state.identity {
-        println!("identity: {} ({})", identity.display_name, identity.local_id);
+        println!(
+            "identity: {} ({})",
+            identity.display_name, identity.local_id
+        );
     }
 }
 
@@ -100,7 +107,10 @@ fn print_permissions(state: &ProteaState) {
         Permission::DeviceInformation,
         Permission::AccountData,
     ] {
-        println!("{permission:?}: {}", state.permissions.is_granted(permission));
+        println!(
+            "{permission:?}: {}",
+            state.permissions.is_granted(permission)
+        );
     }
 }
 

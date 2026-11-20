@@ -5,17 +5,29 @@
 mod persistence;
 pub use persistence::{StateStore, StateStoreError};
 
+pub mod formula;
 pub mod holidays;
 pub mod mmino;
-pub use mmino::{AudioFormat, AudioTrack, LocalLibrary, PlaybackQueue, PlaybackState, Playlist, RepeatMode};
+pub use mmino::{
+    AudioFormat, AudioTrack, LocalLibrary, PlaybackQueue, PlaybackState, Playlist, RepeatMode,
+};
 
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceClass { Pc, Phone, Watch, Tv }
+pub enum DeviceClass {
+    Pc,
+    Phone,
+    Watch,
+    Tv,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HardwareTier { Minimum, Recommended, Full }
+pub enum HardwareTier {
+    Minimum,
+    Recommended,
+    Full,
+}
 
 impl HardwareTier {
     pub fn from_memory_mb(memory_mb: u64) -> Self {
@@ -33,10 +45,21 @@ impl HardwareTier {
 /// (builds, local services) and background sync (package fetches), so it
 /// does not map onto either Office or Gaming on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProteaMode { Desktop, Office, Gaming, Dev }
+pub enum ProteaMode {
+    Desktop,
+    Office,
+    Gaming,
+    Dev,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Permission { Storage, Network, Notifications, DeviceInformation, AccountData }
+pub enum Permission {
+    Storage,
+    Network,
+    Notifications,
+    DeviceInformation,
+    AccountData,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceProfile {
@@ -48,39 +71,83 @@ pub struct DeviceProfile {
     pub has_battery: bool,
 }
 impl DeviceProfile {
-    pub fn new(class: DeviceClass, tier: HardwareTier, memory_mb: u64, storage_mb: u64, has_gpu: bool, has_battery: bool) -> Self {
-        Self { class, tier, memory_mb, storage_mb, has_gpu, has_battery }
+    pub fn new(
+        class: DeviceClass,
+        tier: HardwareTier,
+        memory_mb: u64,
+        storage_mb: u64,
+        has_gpu: bool,
+        has_battery: bool,
+    ) -> Self {
+        Self {
+            class,
+            tier,
+            memory_mb,
+            storage_mb,
+            has_gpu,
+            has_battery,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProteaIdentity { pub local_id: String, pub display_name: String }
+pub struct ProteaIdentity {
+    pub local_id: String,
+    pub display_name: String,
+}
 impl ProteaIdentity {
     pub fn new(local_id: impl Into<String>, display_name: impl Into<String>) -> Self {
-        Self { local_id: local_id.into(), display_name: display_name.into() }
+        Self {
+            local_id: local_id.into(),
+            display_name: display_name.into(),
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Settings { values: BTreeMap<String, String> }
+pub struct Settings {
+    values: BTreeMap<String, String>,
+}
 impl Settings {
-    pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) { self.values.insert(key.into(), value.into()); }
-    pub fn get(&self, key: &str) -> Option<&str> { self.values.get(key).map(String::as_str) }
-    pub fn contains(&self, key: &str) -> bool { self.values.contains_key(key) }
-    pub fn len(&self) -> usize { self.values.len() }
-    pub fn is_empty(&self) -> bool { self.values.is_empty() }
+    pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.values.insert(key.into(), value.into());
+    }
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+    pub fn contains(&self, key: &str) -> bool {
+        self.values.contains_key(key)
+    }
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.values.iter().map(|(key, value)| (key.as_str(), value.as_str()))
+        self.values
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PermissionSet { granted: Vec<Permission> }
+pub struct PermissionSet {
+    granted: Vec<Permission>,
+}
 impl PermissionSet {
-    pub fn grant(&mut self, permission: Permission) { if !self.granted.contains(&permission) { self.granted.push(permission); } }
-    pub fn revoke(&mut self, permission: Permission) { self.granted.retain(|item| *item != permission); }
-    pub fn is_granted(&self, permission: Permission) -> bool { self.granted.contains(&permission) }
+    pub fn grant(&mut self, permission: Permission) {
+        if !self.granted.contains(&permission) {
+            self.granted.push(permission);
+        }
+    }
+    pub fn revoke(&mut self, permission: Permission) {
+        self.granted.retain(|item| *item != permission);
+    }
+    pub fn is_granted(&self, permission: Permission) -> bool {
+        self.granted.contains(&permission)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,10 +199,20 @@ pub struct ProteaState {
 }
 impl ProteaState {
     pub fn new(device: DeviceProfile) -> Self {
-        Self { identity: None, settings: Settings::default(), permissions: PermissionSet::default(), device, mode: ProteaMode::Desktop }
+        Self {
+            identity: None,
+            settings: Settings::default(),
+            permissions: PermissionSet::default(),
+            device,
+            mode: ProteaMode::Desktop,
+        }
     }
-    pub fn set_identity(&mut self, identity: ProteaIdentity) { self.identity = Some(identity); }
-    pub fn set_mode(&mut self, mode: ProteaMode) { self.mode = mode; }
+    pub fn set_identity(&mut self, identity: ProteaIdentity) {
+        self.identity = Some(identity);
+    }
+    pub fn set_mode(&mut self, mode: ProteaMode) {
+        self.mode = mode;
+    }
 
     pub fn mode_policy(&self) -> ModePolicy {
         ModePolicy::for_mode(self.mode)
@@ -164,7 +241,10 @@ mod tests {
     #[test]
     fn hardware_tier_scales_from_memory() {
         assert_eq!(HardwareTier::from_memory_mb(2048), HardwareTier::Minimum);
-        assert_eq!(HardwareTier::from_memory_mb(4096), HardwareTier::Recommended);
+        assert_eq!(
+            HardwareTier::from_memory_mb(4096),
+            HardwareTier::Recommended
+        );
         assert_eq!(HardwareTier::from_memory_mb(16384), HardwareTier::Full);
     }
 
@@ -190,7 +270,14 @@ mod tests {
 
     #[test]
     fn state_starts_in_desktop_mode() {
-        let state = ProteaState::new(DeviceProfile::new(DeviceClass::Pc, HardwareTier::Minimum, 2048, 32768, false, true));
+        let state = ProteaState::new(DeviceProfile::new(
+            DeviceClass::Pc,
+            HardwareTier::Minimum,
+            2048,
+            32768,
+            false,
+            true,
+        ));
         assert_eq!(state.mode, ProteaMode::Desktop);
         assert!(state.identity.is_none());
     }

@@ -2,7 +2,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{DeviceClass, DeviceProfile, HardwareTier, PermissionSet, ProteaIdentity, ProteaMode, ProteaState, Settings};
+use crate::{
+    DeviceClass, DeviceProfile, HardwareTier, PermissionSet, ProteaIdentity, ProteaMode,
+    ProteaState, Settings,
+};
 
 const FORMAT_VERSION: u32 = 1;
 
@@ -13,7 +16,9 @@ pub enum StateStoreError {
 }
 
 impl From<io::Error> for StateStoreError {
-    fn from(value: io::Error) -> Self { Self::Io(value) }
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
 }
 
 pub struct StateStore {
@@ -25,7 +30,9 @@ impl StateStore {
         Self { path: path.into() }
     }
 
-    pub fn path(&self) -> &Path { &self.path }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 
     pub fn save(&self, state: &ProteaState) -> Result<(), StateStoreError> {
         let data = serialize(state);
@@ -71,7 +78,9 @@ impl StateStore {
 }
 
 fn serialize(state: &ProteaState) -> String {
-    let identity = state.identity.as_ref()
+    let identity = state
+        .identity
+        .as_ref()
         .map(|v| format!("{}|{}", escape(&v.local_id), escape(&v.display_name)))
         .unwrap_or_default();
 
@@ -107,7 +116,10 @@ fn serialize(state: &ProteaState) -> String {
 }
 
 fn settings_pairs(settings: &Settings) -> Vec<(String, String)> {
-    settings.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect()
+    settings
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
 }
 
 fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
@@ -124,7 +136,8 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
     let mut permissions = PermissionSet::default();
 
     for line in data.lines() {
-        let (key, value) = line.split_once('=')
+        let (key, value) = line
+            .split_once('=')
             .ok_or_else(|| StateStoreError::InvalidFormat(format!("invalid line: {line}")))?;
 
         match key {
@@ -137,12 +150,14 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
             "has_battery" => battery = Some(parse_bool(value, "has_battery")?),
             "mode" => mode = Some(parse_mode(value)?),
             "identity" if !value.is_empty() => {
-                let (id, name) = value.split_once('|')
+                let (id, name) = value
+                    .split_once('|')
                     .ok_or_else(|| StateStoreError::InvalidFormat("invalid identity".into()))?;
                 identity = Some(ProteaIdentity::new(unescape(id), unescape(name)));
             }
             "setting" => {
-                let (key, value) = value.split_once('|')
+                let (key, value) = value
+                    .split_once('|')
                     .ok_or_else(|| StateStoreError::InvalidFormat("invalid setting".into()))?;
                 settings.set(unescape(key), unescape(value));
             }
@@ -154,7 +169,9 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
     }
 
     if format != Some(FORMAT_VERSION) {
-        return Err(StateStoreError::InvalidFormat("unsupported format version".into()));
+        return Err(StateStoreError::InvalidFormat(
+            "unsupported format version".into(),
+        ));
     }
 
     let device = DeviceProfile::new(
@@ -175,24 +192,51 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
 }
 
 fn escape(value: &str) -> String {
-    value.replace('%', "%25").replace('|', "%7C").replace("\n", "%0A")
+    value
+        .replace('%', "%25")
+        .replace('|', "%7C")
+        .replace("\n", "%0A")
 }
 
 fn unescape(value: &str) -> String {
-    value.replace("%0A", "\n").replace("%7C", "|").replace("%25", "%")
+    value
+        .replace("%0A", "\n")
+        .replace("%7C", "|")
+        .replace("%25", "%")
 }
 
-fn parse_u32(v: &str, k: &str) -> Result<u32, StateStoreError> { v.parse().map_err(|_| invalid(k)) }
-fn parse_u64(v: &str, k: &str) -> Result<u64, StateStoreError> { v.parse().map_err(|_| invalid(k)) }
-fn parse_bool(v: &str, k: &str) -> Result<bool, StateStoreError> { v.parse().map_err(|_| invalid(k)) }
-fn invalid(k: &str) -> StateStoreError { StateStoreError::InvalidFormat(format!("invalid {k}")) }
-fn missing(k: &str) -> StateStoreError { StateStoreError::InvalidFormat(format!("missing {k}")) }
+fn parse_u32(v: &str, k: &str) -> Result<u32, StateStoreError> {
+    v.parse().map_err(|_| invalid(k))
+}
+fn parse_u64(v: &str, k: &str) -> Result<u64, StateStoreError> {
+    v.parse().map_err(|_| invalid(k))
+}
+fn parse_bool(v: &str, k: &str) -> Result<bool, StateStoreError> {
+    v.parse().map_err(|_| invalid(k))
+}
+fn invalid(k: &str) -> StateStoreError {
+    StateStoreError::InvalidFormat(format!("invalid {k}"))
+}
+fn missing(k: &str) -> StateStoreError {
+    StateStoreError::InvalidFormat(format!("missing {k}"))
+}
 
 fn parse_class(v: &str) -> Result<DeviceClass, StateStoreError> {
-    match v { "Pc" => Ok(DeviceClass::Pc), "Phone" => Ok(DeviceClass::Phone), "Watch" => Ok(DeviceClass::Watch), "Tv" => Ok(DeviceClass::Tv), _ => Err(invalid("device_class")) }
+    match v {
+        "Pc" => Ok(DeviceClass::Pc),
+        "Phone" => Ok(DeviceClass::Phone),
+        "Watch" => Ok(DeviceClass::Watch),
+        "Tv" => Ok(DeviceClass::Tv),
+        _ => Err(invalid("device_class")),
+    }
 }
 fn parse_tier(v: &str) -> Result<HardwareTier, StateStoreError> {
-    match v { "Minimum" => Ok(HardwareTier::Minimum), "Recommended" => Ok(HardwareTier::Recommended), "Full" => Ok(HardwareTier::Full), _ => Err(invalid("hardware_tier")) }
+    match v {
+        "Minimum" => Ok(HardwareTier::Minimum),
+        "Recommended" => Ok(HardwareTier::Recommended),
+        "Full" => Ok(HardwareTier::Full),
+        _ => Err(invalid("hardware_tier")),
+    }
 }
 fn parse_mode(v: &str) -> Result<ProteaMode, StateStoreError> {
     match v {
@@ -222,12 +266,20 @@ mod tests {
     #[test]
     fn state_round_trips() {
         let dir = std::env::temp_dir();
-        let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = dir.join(format!("protea-test-{id}.state"));
         let store = StateStore::new(&path);
 
         let mut state = ProteaState::new(DeviceProfile::new(
-            DeviceClass::Pc, HardwareTier::Minimum, 2048, 32000, false, true,
+            DeviceClass::Pc,
+            HardwareTier::Minimum,
+            2048,
+            32000,
+            false,
+            true,
         ));
         state.set_identity(ProteaIdentity::new("user-1", "Protea User"));
         state.settings.set("theme", "coral");

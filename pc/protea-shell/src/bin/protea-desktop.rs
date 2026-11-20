@@ -1,17 +1,17 @@
-use gtk::prelude::*;
 use gstreamer::prelude::*;
+use gtk::prelude::*;
+use gtk::{
+    glib, Application, ApplicationWindow, Box, Button, EventControllerMotion, Label, Orientation,
+    Revealer, RevealerTransitionType, SearchEntry, Separator, Stack, StackTransitionType,
+    ToggleButton,
+};
+use protea_core::{
+    AudioFormat, AudioTrack, DeviceClass, DeviceProfile, HardwareTier, ModePolicy, Permission,
+    PlaybackQueue, PlaybackState, ProteaIdentity, ProteaMode, ProteaState, StateStore,
+};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
-use gtk::{
-    glib, Application, ApplicationWindow, Box, Button, EventControllerMotion, Label,
-    Orientation, Revealer, RevealerTransitionType, SearchEntry, Separator, Stack,
-    StackTransitionType, ToggleButton,
-};
-use protea_core::{
-    AudioFormat, AudioTrack, DeviceClass, DeviceProfile, HardwareTier, ModePolicy, PlaybackQueue,
-    PlaybackState, Permission, ProteaIdentity, ProteaMode, ProteaState, StateStore,
-};
 
 /// A spawned application tracked in the taskbar. Protea has no compositor-level
 /// window management yet (see docs/IMPLEMENTATION-STATUS.md), so a taskbar entry
@@ -53,7 +53,10 @@ fn main() -> glib::ExitCode {
         .position(|a| a == "--app")
         .and_then(|i| args.get(i + 1))
         .cloned();
-    let argv0 = args.first().cloned().unwrap_or_else(|| "protea-desktop".to_string());
+    let argv0 = args
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "protea-desktop".to_string());
 
     // The image now runs the shell under a real session bus (for the
     // org.freedesktop.Notifications daemon), so GApplication's
@@ -66,7 +69,10 @@ fn main() -> glib::ExitCode {
     } else {
         gtk::gio::ApplicationFlags::empty()
     };
-    let app = Application::builder().application_id(APP_ID).flags(flags).build();
+    let app = Application::builder()
+        .application_id(APP_ID)
+        .flags(flags)
+        .build();
 
     app.connect_activate(move |app| {
         match app_mode.as_deref() {
@@ -297,7 +303,8 @@ fn draw_protea_mark(cr: &gtk::cairo::Context, width: i32, height: i32) {
     let petal_count = 6;
 
     for i in 0..petal_count {
-        let angle = (i as f64) * std::f64::consts::TAU / (petal_count as f64) - std::f64::consts::FRAC_PI_2;
+        let angle =
+            (i as f64) * std::f64::consts::TAU / (petal_count as f64) - std::f64::consts::FRAC_PI_2;
         let px = cx + angle.cos() * petal_distance;
         let py = cy + angle.sin() * petal_distance;
         cr.arc(px, py, petal_radius, 0.0, std::f64::consts::TAU);
@@ -424,7 +431,12 @@ fn build_lock_page(state: &ProteaState) -> (Box, Button) {
         .as_ref()
         .map(|i| i.display_name.clone())
         .unwrap_or_else(|| "Protea User".to_string());
-    let initial = display_name.chars().next().unwrap_or('P').to_uppercase().to_string();
+    let initial = display_name
+        .chars()
+        .next()
+        .unwrap_or('P')
+        .to_uppercase()
+        .to_string();
 
     let avatar = Label::new(Some(&initial));
     avatar.add_css_class("protea-avatar");
@@ -505,15 +517,17 @@ fn build_desktop_page(
     modes.append(&dev);
 
     let identity = Label::new(Some(
-        &state.identity
+        &state
+            .identity
             .as_ref()
             .map(|i| format!("Signed in locally as {}", i.display_name))
             .unwrap_or_else(|| "No local identity".to_string()),
     ));
 
-    let settings_count = Label::new(Some(
-        &format!("Settings stored locally: {}", state.settings.len()),
-    ));
+    let settings_count = Label::new(Some(&format!(
+        "Settings stored locally: {}",
+        state.settings.len()
+    )));
 
     let separator = Separator::new(Orientation::Horizontal);
 
@@ -586,10 +600,42 @@ fn build_desktop_page(
         request_power_action("poweroff");
     });
 
-    wire_mode_button(&desktop_mode, ProteaMode::Desktop, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
-    wire_mode_button(&office, ProteaMode::Office, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
-    wire_mode_button(&gaming, ProteaMode::Gaming, &status, tray_mode, &dev_panel, &office_panel, show_toast.clone());
-    wire_mode_button(&dev, ProteaMode::Dev, &status, tray_mode, &dev_panel, &office_panel, show_toast);
+    wire_mode_button(
+        &desktop_mode,
+        ProteaMode::Desktop,
+        &status,
+        tray_mode,
+        &dev_panel,
+        &office_panel,
+        show_toast.clone(),
+    );
+    wire_mode_button(
+        &office,
+        ProteaMode::Office,
+        &status,
+        tray_mode,
+        &dev_panel,
+        &office_panel,
+        show_toast.clone(),
+    );
+    wire_mode_button(
+        &gaming,
+        ProteaMode::Gaming,
+        &status,
+        tray_mode,
+        &dev_panel,
+        &office_panel,
+        show_toast.clone(),
+    );
+    wire_mode_button(
+        &dev,
+        ProteaMode::Dev,
+        &status,
+        tray_mode,
+        &dev_panel,
+        &office_panel,
+        show_toast,
+    );
 
     apply_mode_policy(state.mode);
 
@@ -684,11 +730,12 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
             }
             let toast_revealer = toast_revealer.clone();
             let toast_hide_timer_for_tick = toast_hide_timer.clone();
-            let source = glib::timeout_add_local(std::time::Duration::from_millis(duration_ms), move || {
-                toast_revealer.set_reveal_child(false);
-                *toast_hide_timer_for_tick.borrow_mut() = None;
-                glib::ControlFlow::Break
-            });
+            let source =
+                glib::timeout_add_local(std::time::Duration::from_millis(duration_ms), move || {
+                    toast_revealer.set_reveal_child(false);
+                    *toast_hide_timer_for_tick.borrow_mut() = None;
+                    glib::ControlFlow::Break
+                });
             *toast_hide_timer.borrow_mut() = Some(source);
         })
     };
@@ -897,7 +944,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
         // sync (Gaming), rather than freezing the clock outright.
         let tick: Rc<RefCell<u32>> = Rc::new(RefCell::new(0));
         glib::timeout_add_seconds_local(1, move || {
-            let interval = if current_mode_policy().allow_background_sync { 1 } else { 30 };
+            let interval = if current_mode_policy().allow_background_sync {
+                1
+            } else {
+                30
+            };
             let mut count = tick.borrow_mut();
             *count += 1;
             if *count >= interval {
@@ -950,7 +1001,12 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     let start_running_box = running_box.clone();
     let start_app_stack = app_stack.clone();
     desktop_start_button.connect_clicked(move |_| {
-        open_app_launcher(&start_app, start_running.clone(), &start_running_box, &start_app_stack);
+        open_app_launcher(
+            &start_app,
+            start_running.clone(),
+            &start_running_box,
+            &start_app_stack,
+        );
     });
 
     let overlay = gtk::Overlay::new();
@@ -1323,7 +1379,11 @@ impl NotificationCenter {
     /// Removes a row because the user (or the history cap) closed it,
     /// telling its sender.
     fn dismiss_row(&self, widget: &Box) {
-        let index = self.rows.borrow().iter().position(|row| &row.widget == widget);
+        let index = self
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| &row.widget == widget);
         if let Some(index) = index {
             if let Some(on_closed) = self.take_row(index) {
                 on_closed();
@@ -1366,7 +1426,11 @@ impl NotificationCenter {
         let row = Box::new(Orientation::Vertical, 2);
         row.add_css_class("protea-notification");
 
-        let meta = Label::new(Some(&format!("{}  |  {}", entry.app, current_datetime_string())));
+        let meta = Label::new(Some(&format!(
+            "{}  |  {}",
+            entry.app,
+            current_datetime_string()
+        )));
         meta.add_css_class("dim-label");
         meta.set_halign(gtk::Align::Start);
         row.append(&meta);
@@ -1444,7 +1508,8 @@ impl NotificationCenter {
 
         if !self.popover.is_visible() {
             self.unread.set(self.unread.get() + 1);
-            self.button.set_label(&format!("Alerts ({})", self.unread.get()));
+            self.button
+                .set_label(&format!("Alerts ({})", self.unread.get()));
         }
     }
 }
@@ -1559,13 +1624,21 @@ fn handle_notifications_call(
             invocation.return_value(Some(&info.to_variant()));
         }
         "Notify" => {
-            let text = |index: usize| params.child_value(index).get::<String>().unwrap_or_default();
+            let text = |index: usize| {
+                params
+                    .child_value(index)
+                    .get::<String>()
+                    .unwrap_or_default()
+            };
             let app_name = text(0);
             let replaces_id = params.child_value(1).get::<u32>().unwrap_or(0);
             let summary = text(3);
             let body = text(4);
             // Flat list of alternating key, label.
-            let action_list = params.child_value(5).get::<Vec<String>>().unwrap_or_default();
+            let action_list = params
+                .child_value(5)
+                .get::<Vec<String>>()
+                .unwrap_or_default();
             let actions: Vec<(String, String)> = action_list
                 .chunks(2)
                 .filter(|pair| pair.len() == 2)
@@ -1587,7 +1660,11 @@ fn handle_notifications_call(
                 id
             };
 
-            let app = if app_name.is_empty() { "Unknown app".to_string() } else { app_name };
+            let app = if app_name.is_empty() {
+                "Unknown app".to_string()
+            } else {
+                app_name
+            };
 
             let on_action: Rc<dyn Fn(&str)> = {
                 let connection = connection.clone();
@@ -1772,7 +1849,6 @@ fn apply_css() {
     }
 }
 
-
 fn detect_storage_mb() -> u64 {
     std::process::Command::new("df")
         .args(["-Pm", "/"])
@@ -1780,26 +1856,34 @@ fn detect_storage_mb() -> u64 {
         .ok()
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .and_then(|text| text.lines().nth(1).map(str::to_string))
-        .and_then(|line| line.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()))
+        .and_then(|line| {
+            line.split_whitespace()
+                .nth(1)
+                .and_then(|v| v.parse::<u64>().ok())
+        })
         .unwrap_or(0)
 }
 
 fn detect_gpu() -> bool {
     std::fs::read_dir("/sys/class/drm")
         .ok()
-        .map(|entries| entries.flatten().any(|entry| {
-            entry.file_name().to_string_lossy().starts_with("card")
-        }))
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("card"))
+        })
         .unwrap_or(false)
 }
 
 fn detect_battery() -> bool {
     std::fs::read_dir("/sys/class/power_supply")
         .ok()
-        .map(|entries| entries.flatten().any(|entry| {
-            let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
-            name.starts_with("BAT")
-        }))
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
+                name.starts_with("BAT")
+            })
+        })
         .unwrap_or(false)
 }
 
@@ -1824,18 +1908,20 @@ fn detect_network_status() -> String {
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok());
 
-    let address = output_text.as_deref().and_then(|text| {
-        let mut words = text.split_whitespace();
-        words.find(|&word| word == "inet")?;
-        words.next()
-    }).map(|cidr| cidr.split('/').next().unwrap_or(cidr).to_string());
+    let address = output_text
+        .as_deref()
+        .and_then(|text| {
+            let mut words = text.split_whitespace();
+            words.find(|&word| word == "inet")?;
+            words.next()
+        })
+        .map(|cidr| cidr.split('/').next().unwrap_or(cidr).to_string());
 
     match address {
         Some(ip) => format!("eth0: {ip} (DHCP)"),
         None => "eth0: connected, no address yet".to_string(),
     }
 }
-
 
 /// Where a launcher entry's Exec command should go. Protea's own bundled
 /// apps are all `protea-desktop --app <name>`; recognising that pattern
@@ -1948,11 +2034,19 @@ fn open_app_launcher(
 /// Adds a taskbar entry for a just-launched app. Protea cannot focus or
 /// restore the app's real window yet (no compositor shell-protocol
 /// integration), so the entry's one honest action is ending the process.
-fn spawn_tracked(child: std::process::Child, name: &str, running_apps: RunningApps, running_box: &Box) {
+fn spawn_tracked(
+    child: std::process::Child,
+    name: &str,
+    running_apps: RunningApps,
+    running_box: &Box,
+) {
     let kill_button = Button::with_label(name);
     kill_button.set_tooltip_text(Some("Running - click to end this application"));
     running_box.append(&kill_button);
-    running_apps.borrow_mut().push(RunningApp { child, button: kill_button.clone() });
+    running_apps.borrow_mut().push(RunningApp {
+        child,
+        button: kill_button.clone(),
+    });
 
     let running_apps_for_kill = running_apps.clone();
     let name_for_kill = name.to_string();
@@ -1977,14 +2071,18 @@ fn discover_applications() -> Vec<(String, Vec<String>)> {
     }
 
     for directory in directories {
-        let Ok(entries) = std::fs::read_dir(directory) else { continue };
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|v| v.to_str()) != Some("desktop") {
                 continue;
             }
 
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             let Some((name, exec, hidden, no_display, try_exec, terminal)) =
                 parse_desktop_entry(&text)
             else {
@@ -2006,9 +2104,7 @@ fn discover_applications() -> Vec<(String, Vec<String>)> {
     apps.into_iter().collect()
 }
 
-fn parse_desktop_entry(
-    text: &str,
-) -> Option<(String, String, bool, bool, Option<String>, bool)> {
+fn parse_desktop_entry(text: &str) -> Option<(String, String, bool, bool, Option<String>, bool)> {
     let mut in_entry = false;
     let mut name = None;
     let mut exec = None;
@@ -2073,7 +2169,11 @@ fn parse_exec_command(exec: &str) -> Option<Vec<String>> {
             continue;
         }
 
-        let cleaned = token.replace("%u", "").replace("%U", "").replace("%f", "").replace("%F", "");
+        let cleaned = token
+            .replace("%u", "")
+            .replace("%U", "")
+            .replace("%f", "")
+            .replace("%F", "");
         if !cleaned.is_empty() {
             command.push(cleaned);
         }
@@ -2129,10 +2229,12 @@ fn shell_like_tokens(input: &str) -> Option<Vec<String>> {
     Some(tokens)
 }
 
-
 fn launch_application(command: &[String]) -> std::io::Result<std::process::Child> {
     let Some(program) = command.first() else {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty command"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "empty command",
+        ));
     };
 
     let mut process = std::process::Command::new(program);
@@ -2141,7 +2243,6 @@ fn launch_application(command: &[String]) -> std::io::Result<std::process::Child
     }
     process.spawn()
 }
-
 
 /// Settings' real content, shared by the in-shell "settings" stack page and
 /// the standalone `--app settings` debug window - `back_label`/`on_back`
@@ -2181,7 +2282,11 @@ fn build_settings_page(
     let name_entry = gtk::Entry::new();
     name_entry.set_hexpand(true);
     name_entry.set_text(
-        state.identity.as_ref().map(|identity| identity.display_name.as_str()).unwrap_or("Protea User"),
+        state
+            .identity
+            .as_ref()
+            .map(|identity| identity.display_name.as_str())
+            .unwrap_or("Protea User"),
     );
     name_row.append(&name_label);
     name_row.append(&name_entry);
@@ -2200,11 +2305,11 @@ fn build_settings_page(
     // "Random" is always index 0, so an unset/empty "wallpaper" setting
     // (see select_wallpaper) maps straight back to it.
     let mut wallpaper_options: Vec<String> = vec!["Random".to_string()];
-    wallpaper_options.extend(
-        list_wallpapers()
-            .iter()
-            .filter_map(|path| path.file_name().and_then(|name| name.to_str()).map(String::from)),
-    );
+    wallpaper_options.extend(list_wallpapers().iter().filter_map(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .map(String::from)
+    }));
     let option_refs: Vec<&str> = wallpaper_options.iter().map(String::as_str).collect();
 
     let wallpaper_row = Box::new(Orientation::Horizontal, 10);
@@ -2216,7 +2321,10 @@ fn build_settings_page(
     let initial_index = if current_wallpaper.is_empty() {
         0
     } else {
-        wallpaper_options.iter().position(|name| name == current_wallpaper).unwrap_or(0) as u32
+        wallpaper_options
+            .iter()
+            .position(|name| name == current_wallpaper)
+            .unwrap_or(0) as u32
     };
     wallpaper_dropdown.set_selected(initial_index);
     wallpaper_row.append(&wallpaper_label);
@@ -2257,7 +2365,9 @@ fn build_settings_page(
             return;
         }
 
-        let local_id = current.identity.as_ref()
+        let local_id = current
+            .identity
+            .as_ref()
             .map(|identity| identity.local_id.clone())
             .unwrap_or_else(|| "local-0001".to_string());
         current.set_identity(ProteaIdentity::new(local_id, display_name));
@@ -2269,7 +2379,11 @@ fn build_settings_page(
             .unwrap_or_else(|| "Random".to_string());
         current.settings.set(
             "wallpaper",
-            if selected_wallpaper == "Random" { String::new() } else { selected_wallpaper },
+            if selected_wallpaper == "Random" {
+                String::new()
+            } else {
+                selected_wallpaper
+            },
         );
 
         match save_store.save(&current) {
@@ -2414,10 +2528,22 @@ fn build_calculator_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
     grid.set_vexpand(true);
 
     let buttons: [(&str, i32, i32); 16] = [
-        ("7", 0, 0), ("8", 1, 0), ("9", 2, 0), ("/", 3, 0),
-        ("4", 0, 1), ("5", 1, 1), ("6", 2, 1), ("*", 3, 1),
-        ("1", 0, 2), ("2", 1, 2), ("3", 2, 2), ("-", 3, 2),
-        ("0", 0, 3), ("C", 1, 3), ("=", 2, 3), ("+", 3, 3),
+        ("7", 0, 0),
+        ("8", 1, 0),
+        ("9", 2, 0),
+        ("/", 3, 0),
+        ("4", 0, 1),
+        ("5", 1, 1),
+        ("6", 2, 1),
+        ("*", 3, 1),
+        ("1", 0, 2),
+        ("2", 1, 2),
+        ("3", 2, 2),
+        ("-", 3, 2),
+        ("0", 0, 3),
+        ("C", 1, 3),
+        ("=", 2, 3),
+        ("+", 3, 3),
     ];
 
     for (label, col, row) in buttons {
@@ -2510,7 +2636,8 @@ fn apply_document_format(buffer: &gtk::TextBuffer, text: &str) {
     let length = buffer.end_iter().offset();
     for line in text.lines() {
         let mut parts = line.split_whitespace();
-        let (Some(name), Some(start), Some(end)) = (parts.next(), parts.next(), parts.next()) else {
+        let (Some(name), Some(start), Some(end)) = (parts.next(), parts.next(), parts.next())
+        else {
             continue;
         };
         if !DOCUMENT_TAGS.contains(&name) {
@@ -2521,7 +2648,11 @@ fn apply_document_format(buffer: &gtk::TextBuffer, text: &str) {
         };
         let (start, end) = (start.clamp(0, length), end.clamp(0, length));
         if start < end {
-            buffer.apply_tag_by_name(name, &buffer.iter_at_offset(start), &buffer.iter_at_offset(end));
+            buffer.apply_tag_by_name(
+                name,
+                &buffer.iter_at_offset(start),
+                &buffer.iter_at_offset(end),
+            );
         }
     }
 }
@@ -2569,7 +2700,10 @@ fn build_document_page(
     let tag_table = buffer.tag_table();
     let bold_tag = gtk::TextTag::builder().name("bold").weight(700).build();
     tag_table.add(&bold_tag);
-    let italic_tag = gtk::TextTag::builder().name("italic").style(gtk::pango::Style::Italic).build();
+    let italic_tag = gtk::TextTag::builder()
+        .name("italic")
+        .style(gtk::pango::Style::Italic)
+        .build();
     tag_table.add(&italic_tag);
     let underline_tag = gtk::TextTag::builder()
         .name("underline")
@@ -2626,8 +2760,12 @@ fn build_document_page(
         if let Some(parent) = save_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let result = std::fs::write(&save_path, text.as_str())
-            .and_then(|()| std::fs::write(document_format_path(), serialize_document_format(&save_buffer)));
+        let result = std::fs::write(&save_path, text.as_str()).and_then(|()| {
+            std::fs::write(
+                document_format_path(),
+                serialize_document_format(&save_buffer),
+            )
+        });
         match result {
             Ok(()) => notify(&save_status, &*toast_3, "Saved.", false),
             Err(error) => save_status.set_text(&format!("Could not save: {error}")),
@@ -2657,6 +2795,8 @@ fn open_document_window(app: &Application) {
 type SpreadsheetGrid = Vec<Vec<gtk::Entry>>;
 const SPREADSHEET_COLS: usize = 8;
 const SPREADSHEET_ROWS: usize = 15;
+const SPREADSHEET_TIP: &str =
+    "Type a value or a formula like =A1+B2*2 or =SUM(A1:A10). Formulas update when you leave a cell or press Enter.";
 
 fn spreadsheet_path() -> std::path::PathBuf {
     if let Ok(home) = std::env::var("HOME") {
@@ -2665,16 +2805,44 @@ fn spreadsheet_path() -> std::path::PathBuf {
     std::path::PathBuf::from(".protea/spreadsheet.csv")
 }
 
-/// Spreadsheet's real content: a fixed 8x15 grid of plain Entry cells,
-/// saved/loaded as CSV. Formulas are supported but deliberately basic -
-/// `=A1+B2` style, one binary operator, evaluated once when Recalculate
-/// is pressed, reading the OTHER cell's current displayed text as a
-/// plain number. There is no live dependency graph: evaluating a
-/// formula replaces its own cell's text with the computed result (or
-/// "#ERR"), so a formula referencing another formula only resolves
-/// correctly if that other cell was already computed in an earlier
-/// pass/press. This is a real v1 limitation, chosen over a recursive
-/// dependency engine that could not be verified without running it.
+/// Raw contents of every cell: the stored formula where a cell has one
+/// (and is still showing that formula's last result), otherwise the
+/// cell's own text. Also forgets a formula once the user has typed a
+/// plain value over its result.
+fn spreadsheet_raw(
+    cells: &SpreadsheetGrid,
+    formulas: &RefCell<Vec<Vec<Option<String>>>>,
+    shown: &RefCell<Vec<Vec<String>>>,
+) -> Vec<Vec<String>> {
+    let mut formulas = formulas.borrow_mut();
+    let shown = shown.borrow();
+    let mut raw = Vec::with_capacity(SPREADSHEET_ROWS);
+    for row in 0..SPREADSHEET_ROWS {
+        let mut raw_row = Vec::with_capacity(SPREADSHEET_COLS);
+        for col in 0..SPREADSHEET_COLS {
+            let text = cells[row][col].text().to_string();
+            if text.trim().starts_with('=') {
+                formulas[row][col] = Some(text.clone());
+                raw_row.push(text);
+            } else if formulas[row][col].is_some() && text == shown[row][col] {
+                raw_row.push(formulas[row][col].clone().unwrap_or_default());
+            } else {
+                formulas[row][col] = None;
+                raw_row.push(text);
+            }
+        }
+        raw.push(raw_row);
+    }
+    raw
+}
+
+/// Spreadsheet's real content: a fixed 8x15 grid of Entry cells, saved
+/// and loaded as CSV (formulas are saved as formulas). Formulas use
+/// protea_core::formula - precedence, parentheses, SUM/AVERAGE/MIN/MAX/
+/// COUNT over ranges, formulas referencing formulas, cycle detection -
+/// and recalculate when a cell loses focus, on Enter, or on Recalculate.
+/// A formula cell shows its result; focusing it shows the formula again
+/// for editing.
 fn build_spreadsheet_page(
     back_label: &str,
     on_back: impl Fn() + 'static,
@@ -2722,12 +2890,20 @@ fn build_spreadsheet_page(
     scroller.set_child(Some(&grid));
     root.append(&scroller);
 
-    let status = Label::new(Some(
-        "Type a value, or a formula like =A1+B2. Press Recalculate to evaluate formulas.",
-    ));
+    let status = Label::new(Some(SPREADSHEET_TIP));
     status.add_css_class("dim-label");
     status.set_wrap(true);
     root.append(&status);
+
+    let formulas: Rc<RefCell<Vec<Vec<Option<String>>>>> = Rc::new(RefCell::new(vec![
+            vec![None; SPREADSHEET_COLS];
+            SPREADSHEET_ROWS
+        ]));
+    let shown: Rc<RefCell<Vec<Vec<String>>>> =
+        Rc::new(RefCell::new(vec![
+            vec![String::new(); SPREADSHEET_COLS];
+            SPREADSHEET_ROWS
+        ]));
 
     let load_path = spreadsheet_path();
     if let Ok(text) = std::fs::read_to_string(&load_path) {
@@ -2749,51 +2925,114 @@ fn build_spreadsheet_page(
     actions.append(&back);
     root.append(&actions);
 
-    let recalc_cells = cells.clone();
-    let recalc_status = status.clone();
-    let toast_4 = show_toast.clone();
-    recalculate.connect_clicked(move |_| {
-        let get_cell_value = |col: usize, row: usize| -> f64 {
-            recalc_cells
-                .get(row)
-                .and_then(|r| r.get(col))
-                .and_then(|entry| entry.text().trim().parse::<f64>().ok())
-                .unwrap_or(0.0)
-        };
-        let mut errors = 0;
-        for row in 0..SPREADSHEET_ROWS {
-            for col in 0..SPREADSHEET_COLS {
-                let current = recalc_cells[row][col].text().to_string();
-                if !current.trim().starts_with('=') {
-                    continue;
-                }
-                match evaluate_formula(current.trim(), get_cell_value) {
-                    Some(value) => recalc_cells[row][col].set_text(&format_number(value)),
-                    None => {
-                        recalc_cells[row][col].set_text("#ERR");
-                        errors += 1;
+    // Which cell is being edited (Entry::has_focus is false while typing,
+    // since focus sits on the Entry's internal text widget).
+    let editing: Rc<Cell<Option<(usize, usize)>>> = Rc::new(Cell::new(None));
+    // Recalculates every formula. `announce` is true only for the
+    // Recalculate button - the automatic recalcs on focus-out/Enter
+    // stay quiet unless something errors.
+    let recalc: Rc<dyn Fn(bool)> = {
+        let editing = editing.clone();
+        let cells = cells.clone();
+        let formulas = formulas.clone();
+        let shown = shown.clone();
+        let status = status.clone();
+        let toast_4 = show_toast.clone();
+        Rc::new(move |announce: bool| {
+            let raw = spreadsheet_raw(&cells, &formulas, &shown);
+            let results = protea_core::formula::evaluate_sheet(&raw);
+            let mut errors = 0;
+            let mut shown = shown.borrow_mut();
+            for row in 0..SPREADSHEET_ROWS {
+                for col in 0..SPREADSHEET_COLS {
+                    let Some(result) = results[row][col] else {
+                        shown[row][col].clear();
+                        continue;
+                    };
+                    let display = match result {
+                        Ok(value) => format_number(value),
+                        Err(error) => {
+                            errors += 1;
+                            error.to_string()
+                        }
+                    };
+                    // Leave the formula visible in the cell being edited.
+                    if editing.get() != Some((row, col)) {
+                        cells[row][col].set_text(&display);
                     }
+                    shown[row][col] = display;
                 }
             }
+            if errors > 0 {
+                status.set_text(&format!(
+                    "{errors} formula(s) could not be calculated: #ERR syntax, #REF! bad cell, #DIV/0! divide by zero, #VALUE! text in a sum, #CYCLE! circular reference."
+                ));
+            } else if announce {
+                notify(&status, &*toast_4, "Recalculated.", false);
+            } else if status.text().contains("could not be calculated") {
+                status.set_text(SPREADSHEET_TIP);
+            }
+        })
+    };
+
+    for row in 0..SPREADSHEET_ROWS {
+        for col in 0..SPREADSHEET_COLS {
+            let entry = cells[row][col].clone();
+            let focus = gtk::EventControllerFocus::new();
+            {
+                // Focusing a formula cell swaps its result back to the
+                // formula so it can be edited.
+                let entry = entry.clone();
+                let formulas = formulas.clone();
+                let shown = shown.clone();
+                let editing = editing.clone();
+                focus.connect_enter(move |_| {
+                    editing.set(Some((row, col)));
+                    let formula = formulas.borrow()[row][col].clone();
+                    if let Some(formula) = formula {
+                        if entry.text() == shown.borrow()[row][col] {
+                            entry.set_text(&formula);
+                        }
+                    }
+                });
+            }
+            {
+                let recalc = recalc.clone();
+                let editing = editing.clone();
+                focus.connect_leave(move |_| {
+                    editing.set(None);
+                    recalc(false);
+                });
+            }
+            entry.add_controller(focus);
+            let recalc = recalc.clone();
+            entry.connect_activate(move |_| recalc(false));
         }
-        if errors == 0 {
-            notify(&recalc_status, &*toast_4, "Recalculated.", false);
-        } else {
-            recalc_status.set_text("Recalculated with one or more #ERR cells - check formula syntax and cell refs.");
-        }
-    });
+    }
+    recalc(false);
+
+    {
+        let recalc = recalc.clone();
+        recalculate.connect_clicked(move |_| recalc(true));
+    }
 
     let save_cells = cells.clone();
+    let save_formulas = formulas.clone();
+    let save_shown = shown.clone();
     let save_status = status.clone();
     let toast_5 = show_toast.clone();
     save.connect_clicked(move |_| {
-        let mut lines = Vec::with_capacity(SPREADSHEET_ROWS);
-        for row in 0..SPREADSHEET_ROWS {
-            let fields: Vec<String> = (0..SPREADSHEET_COLS)
-                .map(|col| csv_escape(&save_cells[row][col].text()))
-                .collect();
-            lines.push(fields.join(","));
-        }
+        // Formulas are saved as formulas, not their last results.
+        let raw = spreadsheet_raw(&save_cells, &save_formulas, &save_shown);
+        let lines: Vec<String> = raw
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|field| csv_escape(field))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
         let text = lines.join("\n");
         let save_path = spreadsheet_path();
         if let Some(parent) = save_path.parent() {
@@ -2823,53 +3062,6 @@ fn open_spreadsheet_window(app: &Application) {
     let page = build_spreadsheet_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
-}
-
-/// Resolves an A1-style reference ("A1", "H15") to zero-based (col, row).
-fn resolve_cell_ref(reference: &str) -> Option<(usize, usize)> {
-    let mut chars = reference.chars();
-    let col_char = chars.next()?.to_ascii_uppercase();
-    if !col_char.is_ascii_uppercase() {
-        return None;
-    }
-    let col = (col_char as u8 - b'A') as usize;
-    let row_str: String = chars.collect();
-    let row: usize = row_str.parse().ok()?;
-    if row == 0 {
-        return None;
-    }
-    Some((col, row - 1))
-}
-
-fn cell_or_number(token: &str, get_cell_value: &impl Fn(usize, usize) -> f64) -> Option<f64> {
-    let token = token.trim();
-    if let Ok(number) = token.parse::<f64>() {
-        return Some(number);
-    }
-    let (col, row) = resolve_cell_ref(token)?;
-    Some(get_cell_value(col, row))
-}
-
-/// Evaluates one basic formula: `=<cell-or-number><op><cell-or-number>`
-/// or a single `=<cell-or-number>`, with `op` one of + - * /. See
-/// build_spreadsheet_page's doc comment for why this does not chase
-/// formula-to-formula references or support more than one operator.
-fn evaluate_formula(formula: &str, get_cell_value: impl Fn(usize, usize) -> f64) -> Option<f64> {
-    let expr = formula.strip_prefix('=')?.trim();
-    for op in ['+', '-', '*', '/'] {
-        if let Some(pos) = expr.find(op) {
-            let left = cell_or_number(&expr[..pos], &get_cell_value)?;
-            let right = cell_or_number(&expr[pos + 1..], &get_cell_value)?;
-            return match op {
-                '+' => Some(left + right),
-                '-' => Some(left - right),
-                '*' => Some(left * right),
-                '/' if right != 0.0 => Some(left / right),
-                _ => None,
-            };
-        }
-    }
-    cell_or_number(expr, &get_cell_value)
 }
 
 fn csv_escape(field: &str) -> String {
@@ -3038,9 +3230,8 @@ fn build_mmino_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     title.add_css_class("title-2");
     root.append(&title);
 
-    let player: Option<gstreamer::Element> = gstreamer::ElementFactory::make("playbin")
-        .build()
-        .ok();
+    let player: Option<gstreamer::Element> =
+        gstreamer::ElementFactory::make("playbin").build().ok();
     let loaded_path: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     let tracks = scan_mmino_library();
@@ -3192,7 +3383,10 @@ fn build_mmino_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             if let Some(duration) = duration {
                 position_label.set_text(&format!(
                     "{}:{:02} / {}:{:02}",
-                    position / 60, position % 60, duration / 60, duration % 60
+                    position / 60,
+                    position % 60,
+                    duration / 60,
+                    duration % 60
                 ));
                 if duration > 0 && position >= duration {
                     q.next();
@@ -3334,7 +3528,9 @@ fn build_files_page(
     preview_scroller.set_child(Some(&preview));
     root.append(&preview_scroller);
 
-    let status = Label::new(Some("Double-click a folder to open it, a file to preview it."));
+    let status = Label::new(Some(
+        "Double-click a folder to open it, a file to preview it.",
+    ));
     status.add_css_class("dim-label");
     status.set_wrap(true);
     root.append(&status);
@@ -3386,7 +3582,11 @@ fn build_files_page(
                 list.append(&Label::new(Some("(empty folder)")));
             }
             for (name, is_dir) in entries {
-                let text = if is_dir { format!("[DIR] {name}") } else { name.clone() };
+                let text = if is_dir {
+                    format!("[DIR] {name}")
+                } else {
+                    name.clone()
+                };
                 let row_label = Label::new(Some(&text));
                 row_label.set_halign(gtk::Align::Start);
                 let row = gtk::ListBoxRow::new();
@@ -3428,7 +3628,8 @@ fn build_files_page(
             let current_dir = current_dir.clone();
             let refresh = refresh.clone();
             button.connect_clicked(move |button| {
-                *current_dir.borrow_mut() = std::path::PathBuf::from(button.widget_name().to_string());
+                *current_dir.borrow_mut() =
+                    std::path::PathBuf::from(button.widget_name().to_string());
                 refresh();
             });
         }
@@ -3481,7 +3682,9 @@ fn build_files_page(
             } else {
                 match std::fs::read_to_string(&full_path) {
                     Ok(text) => preview.buffer().set_text(&text),
-                    Err(_) => preview.buffer().set_text("(no text preview available for this file)"),
+                    Err(_) => preview
+                        .buffer()
+                        .set_text("(no text preview available for this file)"),
                 }
             }
             status.set_text(&format!("Selected: {name}"));
@@ -3594,7 +3797,12 @@ fn build_files_page(
             }
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::copy(&source, &dest) {
-                Ok(_) => notify(&status, &*toast_6, &format!("Copied to {}", dest.display()), false),
+                Ok(_) => notify(
+                    &status,
+                    &*toast_6,
+                    &format!("Copied to {}", dest.display()),
+                    false,
+                ),
                 Err(error) => status.set_text(&format!("Could not copy: {error}")),
             }
         });
@@ -3621,7 +3829,12 @@ fn build_files_page(
             let dest = std::path::PathBuf::from(&destination).join(&name);
             match std::fs::rename(&source, &dest) {
                 Ok(()) => {
-                    notify(&status, &*toast_7, &format!("Moved to {}", dest.display()), false);
+                    notify(
+                        &status,
+                        &*toast_7,
+                        &format!("Moved to {}", dest.display()),
+                        false,
+                    );
                     refresh();
                 }
                 Err(error) => status.set_text(&format!(
@@ -3663,7 +3876,10 @@ fn load_calendar_events() -> BTreeMap<String, Vec<String>> {
     if let Ok(text) = std::fs::read_to_string(calendar_events_path()) {
         for line in text.lines() {
             if let Some((date, text)) = line.split_once('|') {
-                events.entry(date.to_string()).or_default().push(text.to_string());
+                events
+                    .entry(date.to_string())
+                    .or_default()
+                    .push(text.to_string());
             }
         }
     }
@@ -3731,7 +3947,12 @@ fn check_calendar_reminders(
     let Ok(now) = glib::DateTime::now_local() else {
         return;
     };
-    let key = format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day_of_month());
+    let key = format!(
+        "{:04}-{:02}-{:02}",
+        now.year(),
+        now.month(),
+        now.day_of_month()
+    );
     if *last_day.borrow() == key {
         return;
     }
@@ -3745,7 +3966,10 @@ fn check_calendar_reminders(
         lines.extend(items.iter().cloned());
     }
     for line in &lines {
-        center.record(NotificationEntry::simple("Calendar", &format!("Today: {line}")));
+        center.record(NotificationEntry::simple(
+            "Calendar",
+            &format!("Today: {line}"),
+        ));
     }
     if !lines.is_empty() && !current_mode_policy().suppress_nonessential_notifications {
         let message = if lines.len() == 1 {
@@ -3808,7 +4032,8 @@ fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     holiday_label.set_visible(false);
     root.append(&holiday_label);
 
-    let events: Rc<RefCell<BTreeMap<String, Vec<String>>>> = Rc::new(RefCell::new(load_calendar_events()));
+    let events: Rc<RefCell<BTreeMap<String, Vec<String>>>> =
+        Rc::new(RefCell::new(load_calendar_events()));
 
     let event_list = gtk::ListBox::new();
     event_list.set_selection_mode(gtk::SelectionMode::Single);
@@ -3890,7 +4115,9 @@ fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
             let date = calendar.date();
             *selected_date.borrow_mut() = format!(
                 "{:04}-{:02}-{:02}",
-                date.year(), date.month(), date.day_of_month()
+                date.year(),
+                date.month(),
+                date.day_of_month()
             );
             refresh_events();
         });
@@ -4040,8 +4267,10 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     command_entry.set_hexpand(true);
     let run_button = Button::with_label("Run");
     run_button.add_css_class("suggested-action");
+    let restart_button = Button::with_label("Restart Shell");
     command_row.append(&command_entry);
     command_row.append(&run_button);
+    command_row.append(&restart_button);
     root.append(&command_row);
 
     let notify_test = Button::with_label("Send test notification over D-Bus");
@@ -4058,7 +4287,7 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     root.append(&output_scroller);
 
     let status = Label::new(Some(
-        "This runs a real shell command on the device as the Protea user - not a sandbox.",
+        "A persistent shell session as the Protea user (cd and variables carry over) - not a sandbox. Press Enter to run.",
     ));
     status.add_css_class("dim-label");
     status.set_wrap(true);
@@ -4067,30 +4296,109 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let back = Button::with_label(back_label);
     root.append(&back);
 
-    {
-        let command_entry = command_entry.clone();
+    // A persistent `sh` session rather than one process per command:
+    // `cd`, exported variables and shell functions carry over between
+    // commands, and output streams in from reader threads instead of
+    // blocking the UI until the command finishes. Not a terminal
+    // emulator - no PTY, so full-screen programs (vi, top) won't work;
+    // VTE, the usual terminal widget, needs X11 + GTK3 at the pinned
+    // Buildroot tag, which this Wayland/GTK4-only image doesn't have.
+    let session: Rc<RefCell<Option<ShellSession>>> = Rc::new(RefCell::new(None));
+
+    let append_output = {
         let output_view = output_view.clone();
+        move |text: &str| {
+            let buffer = output_view.buffer();
+            let mut end = buffer.end_iter();
+            buffer.insert(&mut end, text);
+            // Keep the buffer bounded on long-running output.
+            const MAX_CHARS: i32 = 200_000;
+            let length = buffer.char_count();
+            if length > MAX_CHARS {
+                let mut start = buffer.start_iter();
+                let mut cut = buffer.iter_at_offset(length - MAX_CHARS);
+                buffer.delete(&mut start, &mut cut);
+            }
+            let mut end = buffer.end_iter();
+            output_view.scroll_to_iter(&mut end, 0.0, false, 0.0, 1.0);
+        }
+    };
+
+    {
+        let session = session.clone();
+        let append_output = append_output.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+            let mut guard = session.borrow_mut();
+            if let Some(active) = guard.as_mut() {
+                let mut chunk = String::new();
+                while let Ok(line) = active.output.try_recv() {
+                    chunk.push_str(&line);
+                    chunk.push('\n');
+                }
+                if !chunk.is_empty() {
+                    append_output(&chunk);
+                }
+                if let Ok(Some(exit)) = active.child.try_wait() {
+                    append_output(&format!(
+                        "[shell exited: {exit} - the next command starts a new one]\n"
+                    ));
+                    *guard = None;
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    let run_command: Rc<dyn Fn()> = {
+        let command_entry = command_entry.clone();
         let status = status.clone();
-        run_button.connect_clicked(move |_| {
+        let session = session.clone();
+        let append_output = append_output.clone();
+        Rc::new(move || {
             let command_text = command_entry.text().trim().to_string();
             if command_text.is_empty() {
                 status.set_text("Enter a command first.");
                 return;
             }
-            match std::process::Command::new("sh").arg("-c").arg(&command_text).output() {
-                Ok(output) => {
-                    let mut combined = String::from_utf8_lossy(&output.stdout).to_string();
-                    if !output.stderr.is_empty() {
-                        combined.push_str("\n--- stderr ---\n");
-                        combined.push_str(&String::from_utf8_lossy(&output.stderr));
+            let mut guard = session.borrow_mut();
+            if guard.is_none() {
+                match ShellSession::start() {
+                    Ok(started) => *guard = Some(started),
+                    Err(error) => {
+                        status.set_text(&format!("Could not start a shell: {error}"));
+                        return;
                     }
-                    if combined.is_empty() {
-                        combined = format!("(no output, exit status: {})", output.status);
-                    }
-                    output_view.buffer().set_text(&combined);
                 }
-                Err(error) => output_view.buffer().set_text(&format!("Could not run command: {error}")),
             }
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            append_output(&format!("$ {command_text}\n"));
+            if let Err(error) = active.send(&command_text) {
+                status.set_text(&format!("Could not send the command: {error}"));
+                *guard = None;
+                return;
+            }
+            command_entry.set_text("");
+        })
+    };
+    {
+        let run_command = run_command.clone();
+        run_button.connect_clicked(move |_| run_command());
+    }
+    {
+        let run_command = run_command.clone();
+        command_entry.connect_activate(move |_| run_command());
+    }
+    {
+        let session = session.clone();
+        let output_view = output_view.clone();
+        restart_button.connect_clicked(move |_| {
+            if let Some(mut active) = session.borrow_mut().take() {
+                let _ = active.child.kill();
+                let _ = active.child.wait();
+            }
+            output_view.buffer().set_text("[shell restarted]\n");
         });
     }
 
@@ -4103,7 +4411,8 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
         let status = status.clone();
         notify_test.connect_clicked(move |_| {
             use gtk::gio;
-            let connection = match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+            let connection = match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
+            {
                 Ok(connection) => connection,
                 Err(error) => {
                     status.set_text(&format!("No session D-Bus: {error}"));
@@ -4149,6 +4458,81 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     root
 }
 
+/// A long-lived `sh` child for Dev Tools. stdout and stderr are read on
+/// two background threads and forwarded line by line over a channel,
+/// which the UI drains on a timer - the GTK main loop never blocks on
+/// the child.
+struct ShellSession {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    output: std::sync::mpsc::Receiver<String>,
+}
+
+impl ShellSession {
+    fn start() -> std::io::Result<Self> {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("sh")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| std::io::Error::other("no stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| std::io::Error::other("no stdout"))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| std::io::Error::other("no stderr"))?;
+        let (sender, output) = std::sync::mpsc::channel();
+        let stderr_sender = sender.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stderr)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if stderr_sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(ShellSession {
+            child,
+            stdin,
+            output,
+        })
+    }
+
+    fn send(&mut self, command: &str) -> std::io::Result<()> {
+        use std::io::Write;
+        writeln!(self.stdin, "{command}")?;
+        self.stdin.flush()
+    }
+}
+
+impl Drop for ShellSession {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Standalone `protea-desktop --app devtools` debug entry point.
 fn open_devtools_window(app: &Application) {
     let window = ApplicationWindow::builder()
@@ -4180,7 +4564,10 @@ fn scan_photos() -> Vec<std::path::PathBuf> {
         .map(|entry| entry.path())
         .filter(|path| {
             matches!(
-                path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()).as_deref(),
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(|ext| ext.to_ascii_lowercase())
+                    .as_deref(),
                 Some("jpg") | Some("jpeg") | Some("png")
             )
         })
@@ -4198,13 +4585,22 @@ fn display_pixbuf(picture: &gtk::Picture, pixbuf: &gtk::gdk_pixbuf::Pixbuf) {
 /// (x offset, y offset, scale). Picture's default content-fit is
 /// "contain" - scaled to fit, aspect kept, centred - so selection
 /// coordinates on the widget map back to image pixels through this.
-fn picture_image_placement(widget_w: f64, widget_h: f64, image_w: f64, image_h: f64) -> (f64, f64, f64) {
+fn picture_image_placement(
+    widget_w: f64,
+    widget_h: f64,
+    image_w: f64,
+    image_h: f64,
+) -> (f64, f64, f64) {
     if image_w <= 0.0 || image_h <= 0.0 || widget_w <= 0.0 || widget_h <= 0.0 {
         return (0.0, 0.0, 1.0);
     }
     let scale = (widget_w / image_w).min(widget_h / image_h);
     let (drawn_w, drawn_h) = (image_w * scale, image_h * scale);
-    ((widget_w - drawn_w) / 2.0, (widget_h - drawn_h) / 2.0, scale)
+    (
+        (widget_w - drawn_w) / 2.0,
+        (widget_h - drawn_h) / 2.0,
+        scale,
+    )
 }
 
 /// Photos' real content: browse ~/Pictures, view the selected image,
@@ -4241,7 +4637,11 @@ fn build_photos_page(
         ))));
     } else {
         for path in &photos {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("?")
+                .to_string();
             let row_label = Label::new(Some(&name));
             row_label.set_halign(gtk::Align::Start);
             let row = gtk::ListBoxRow::new();
@@ -4364,8 +4764,14 @@ fn build_photos_page(
     }
 
     for (button, rotation) in [
-        (&rotate_left_button, gtk::gdk_pixbuf::PixbufRotation::Counterclockwise),
-        (&rotate_right_button, gtk::gdk_pixbuf::PixbufRotation::Clockwise),
+        (
+            &rotate_left_button,
+            gtk::gdk_pixbuf::PixbufRotation::Counterclockwise,
+        ),
+        (
+            &rotate_right_button,
+            gtk::gdk_pixbuf::PixbufRotation::Clockwise,
+        ),
     ] {
         let current_pixbuf = current_pixbuf.clone();
         let picture = picture.clone();
@@ -4422,7 +4828,9 @@ fn build_photos_page(
             let crop_w = (right.ceil() as i32 - crop_x).min(pixbuf.width() - crop_x);
             let crop_h = (bottom.ceil() as i32 - crop_y).min(pixbuf.height() - crop_y);
             if crop_w < 2 || crop_h < 2 {
-                status.set_text("Selection is too small (or outside the image) - drag a larger area.");
+                status.set_text(
+                    "Selection is too small (or outside the image) - drag a larger area.",
+                );
                 return;
             }
             // new_subpixbuf shares the parent's pixels; copy() detaches it
@@ -4433,7 +4841,9 @@ fn build_photos_page(
             *current_pixbuf.borrow_mut() = Some(cropped);
             selection.set(None);
             selection_area.queue_draw();
-            status.set_text(&format!("Cropped to {crop_w} x {crop_h}. Use Save Edited Copy to keep it."));
+            status.set_text(&format!(
+                "Cropped to {crop_w} x {crop_h}. Use Save Edited Copy to keep it."
+            ));
         });
     }
 
@@ -4452,7 +4862,12 @@ fn build_photos_page(
                 return;
             };
             match save_edited_copy(&original, &pixbuf) {
-                Ok(new_path) => notify(&status, &*toast_8, &format!("Saved edited copy: {}", new_path.display()), false),
+                Ok(new_path) => notify(
+                    &status,
+                    &*toast_8,
+                    &format!("Saved edited copy: {}", new_path.display()),
+                    false,
+                ),
                 Err(error) => status.set_text(&format!("Could not save copy: {error}")),
             }
         });
@@ -4471,9 +4886,20 @@ fn save_edited_copy(
     original: &std::path::Path,
     pixbuf: &gtk::gdk_pixbuf::Pixbuf,
 ) -> Result<std::path::PathBuf, String> {
-    let stem = original.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
-    let ext = original.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
-    let format = if ext == "jpg" || ext == "jpeg" { "jpeg" } else { "png" };
+    let stem = original
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("photo");
+    let ext = original
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let format = if ext == "jpg" || ext == "jpeg" {
+        "jpeg"
+    } else {
+        "png"
+    };
     let new_name = format!("{stem}-edited.{ext}");
     let new_path = original.with_file_name(new_name);
 
@@ -4513,7 +4939,10 @@ fn scan_pdfs() -> Vec<std::path::PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
-            path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()) == Some("pdf".to_string())
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.to_ascii_lowercase())
+                == Some("pdf".to_string())
         })
         .collect();
     pdfs.sort();
@@ -4535,13 +4964,26 @@ fn pdf_preview_path() -> std::path::PathBuf {
 /// first - this sidesteps that entirely. Returns Err("no such page")
 /// (not a crash) when the page doesn't exist, which is how page
 /// navigation knows it's gone past the end.
-fn render_pdf_page(pdf: &std::path::Path, page: u32) -> Result<std::path::PathBuf, String> {
+fn render_pdf_page(
+    pdf: &std::path::Path,
+    page: u32,
+    dpi: u32,
+) -> Result<std::path::PathBuf, String> {
     let output_base = pdf_preview_path();
     if let Some(parent) = output_base.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let output = std::process::Command::new("pdftoppm")
-        .args(["-singlefile", "-png", "-f", &page.to_string(), "-l", &page.to_string(), "-r", "100"])
+        .args([
+            "-singlefile",
+            "-png",
+            "-f",
+            &page.to_string(),
+            "-l",
+            &page.to_string(),
+            "-r",
+            &dpi.to_string(),
+        ])
         .arg(pdf)
         .arg(&output_base)
         .output()
@@ -4555,12 +4997,54 @@ fn render_pdf_page(pdf: &std::path::Path, page: u32) -> Result<std::path::PathBu
     }
 }
 
-/// PDF Viewer's real content: lists ~/Documents/*.pdf, and renders the
-/// current page as a PNG via pdftoppm for display - not poppler-glib's
-/// own GObject API bound into Rust, which would be a new, far
-/// less-proven dependency than gstreamer-rs already is in this
-/// codebase. One page at a time, no text selection/search, no
-/// continuous scroll - a disclosed v1 scope cut, not a silent one.
+/// Total page count from poppler-utils' `pdfinfo` ("Pages: N").
+fn pdf_page_count(pdf: &std::path::Path) -> Option<u32> {
+    let output = std::process::Command::new("pdfinfo")
+        .arg(pdf)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .find_map(|line| line.strip_prefix("Pages:"))
+        .and_then(|value| value.trim().parse().ok())
+}
+
+/// Text of every page via poppler-utils' `pdftotext`, which separates
+/// pages with a form feed. Index 0 is page 1.
+fn pdf_page_texts(pdf: &std::path::Path) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("pdftotext")
+        .arg(pdf)
+        .arg("-")
+        .output()
+        .map_err(|e| format!("could not run pdftotext: {e}"))?;
+    if !output.status.success() {
+        return Err("pdftotext could not read this file".to_string());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text
+        .split('\u{c}')
+        .map(|page| page.to_lowercase())
+        .collect())
+}
+
+/// First page after `from_page` (wrapping around) whose text contains
+/// `needle` (already lowercased).
+fn find_in_pages(pages: &[String], needle: &str, from_page: u32) -> Option<u32> {
+    let count = pages.len() as u32;
+    (1..=count)
+        .map(|step| (from_page + step - 1) % count + 1)
+        .find(|page| pages[(*page - 1) as usize].contains(needle))
+}
+
+const PDF_DEFAULT_DPI: u32 = 100;
+
+/// PDF Viewer's real content: lists ~/Documents/*.pdf and renders the
+/// current page as a PNG via pdftoppm - not poppler-glib bound into
+/// Rust, a far less-proven dependency than gstreamer-rs already is
+/// here. Page X of N (pdfinfo), go-to-page, zoom (re-renders at a
+/// different DPI inside a scrolled view), and Find (pdftotext, case-
+/// insensitive, jumps to the next page containing the text). One page
+/// at a time - no continuous scroll or text selection.
 fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     let root = Box::new(Orientation::Vertical, 10);
     root.set_margin_top(16);
@@ -4582,7 +5066,11 @@ fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
         ))));
     } else {
         for path in &pdfs {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("?")
+                .to_string();
             let row_label = Label::new(Some(&name));
             row_label.set_halign(gtk::Align::Start);
             let row = gtk::ListBoxRow::new();
@@ -4597,8 +5085,14 @@ fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
     root.append(&list_scroller);
 
     let picture = gtk::Picture::new();
-    picture.set_vexpand(true);
-    root.append(&picture);
+    // Shown at its rendered size (the DPI decides that) and scrolled,
+    // so zooming in actually enlarges the page.
+    picture.set_can_shrink(false);
+    picture.set_halign(gtk::Align::Center);
+    let page_scroller = gtk::ScrolledWindow::new();
+    page_scroller.set_vexpand(true);
+    page_scroller.set_child(Some(&picture));
+    root.append(&page_scroller);
 
     let page_label = Label::new(Some("No document open."));
     page_label.add_css_class("dim-label");
@@ -4608,37 +5102,73 @@ fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
     let nav_row = Box::new(Orientation::Horizontal, 8);
     let prev_button = Button::with_label("Previous Page");
     let next_button = Button::with_label("Next Page");
+    let page_entry = gtk::Entry::new();
+    page_entry.set_placeholder_text(Some("Page"));
+    page_entry.set_width_chars(5);
+    let go_button = Button::with_label("Go");
+    let zoom_out_button = Button::with_label("Zoom Out");
+    let zoom_in_button = Button::with_label("Zoom In");
     nav_row.append(&prev_button);
     nav_row.append(&next_button);
+    nav_row.append(&page_entry);
+    nav_row.append(&go_button);
+    nav_row.append(&zoom_out_button);
+    nav_row.append(&zoom_in_button);
     root.append(&nav_row);
+
+    let find_row = Box::new(Orientation::Horizontal, 8);
+    let find_entry = gtk::Entry::new();
+    find_entry.set_placeholder_text(Some("Find text in this document"));
+    find_entry.set_hexpand(true);
+    let find_button = Button::with_label("Find Next");
+    find_row.append(&find_entry);
+    find_row.append(&find_button);
+    root.append(&find_row);
 
     let back = Button::with_label(back_label);
     root.append(&back);
 
     let current_pdf: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(None));
     let current_page: Rc<RefCell<u32>> = Rc::new(RefCell::new(1));
+    let page_count: Rc<Cell<Option<u32>>> = Rc::new(Cell::new(None));
+    let dpi: Rc<Cell<u32>> = Rc::new(Cell::new(PDF_DEFAULT_DPI));
+    // pdftotext output for the open document, extracted on first Find.
+    let page_texts: Rc<RefCell<Option<Vec<String>>>> = Rc::new(RefCell::new(None));
 
     let show_page = {
         let current_pdf = current_pdf.clone();
         let current_page = current_page.clone();
+        let page_count = page_count.clone();
+        let dpi = dpi.clone();
         let picture = picture.clone();
         let page_label = page_label.clone();
         move || {
-            let Some(pdf) = current_pdf.borrow().clone() else { return };
+            let Some(pdf) = current_pdf.borrow().clone() else {
+                return;
+            };
             let page = *current_page.borrow();
-            match render_pdf_page(&pdf, page) {
+            match render_pdf_page(&pdf, page, dpi.get()) {
                 Ok(png_path) => match gtk::gdk_pixbuf::Pixbuf::from_file(&png_path) {
                     Ok(pixbuf) => {
                         display_pixbuf(&picture, &pixbuf);
+                        let of_total = page_count
+                            .get()
+                            .map(|n| format!(" of {n}"))
+                            .unwrap_or_default();
                         page_label.set_text(&format!(
-                            "{} - page {}",
+                            "{} - page {}{} - zoom {}%",
                             pdf.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
-                            page
+                            page,
+                            of_total,
+                            dpi.get() * 100 / PDF_DEFAULT_DPI
                         ));
                     }
-                    Err(error) => page_label.set_text(&format!("Rendered page but could not display it: {error}")),
+                    Err(error) => page_label
+                        .set_text(&format!("Rendered page but could not display it: {error}")),
                 },
-                Err(error) => page_label.set_text(&format!("Could not render page {page}: {error}")),
+                Err(error) => {
+                    page_label.set_text(&format!("Could not render page {page}: {error}"))
+                }
             }
         }
     };
@@ -4647,12 +5177,17 @@ fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
         let current_pdf = current_pdf.clone();
         let current_page = current_page.clone();
         let show_page = show_page.clone();
+        let page_count = page_count.clone();
+        let page_texts = page_texts.clone();
         list.connect_row_activated(move |_, row| {
             let path_text = row.widget_name().to_string();
             if path_text.is_empty() {
                 return;
             }
-            *current_pdf.borrow_mut() = Some(std::path::PathBuf::from(path_text));
+            let path = std::path::PathBuf::from(path_text);
+            page_count.set(pdf_page_count(&path));
+            *page_texts.borrow_mut() = None;
+            *current_pdf.borrow_mut() = Some(path);
             *current_page.borrow_mut() = 1;
             show_page();
         });
@@ -4680,22 +5215,119 @@ fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'static) -> Box 
         let current_page = current_page.clone();
         let show_page = show_page.clone();
         let page_label = page_label.clone();
+        let page_count = page_count.clone();
+        let dpi = dpi.clone();
         next_button.connect_clicked(move |_| {
-            if current_pdf.borrow().is_none() {
+            let Some(pdf) = current_pdf.borrow().clone() else {
                 page_label.set_text("Open a document first.");
                 return;
-            }
-            *current_page.borrow_mut() += 1;
-            let attempted_page = *current_page.borrow();
-            let pdf = current_pdf.borrow().clone().unwrap();
-            if render_pdf_page(&pdf, attempted_page).is_err() {
-                *current_page.borrow_mut() -= 1;
+            };
+            let next_page = *current_page.borrow() + 1;
+            let past_end = match page_count.get() {
+                Some(total) => next_page > total,
+                // No pdfinfo answer: probe by rendering.
+                None => render_pdf_page(&pdf, next_page, dpi.get()).is_err(),
+            };
+            if past_end {
                 page_label.set_text("Already at the last page.");
             } else {
+                *current_page.borrow_mut() = next_page;
                 show_page();
             }
         });
     }
+
+    let go_to_page: Rc<dyn Fn()> = {
+        let current_pdf = current_pdf.clone();
+        let current_page = current_page.clone();
+        let page_count = page_count.clone();
+        let page_entry = page_entry.clone();
+        let page_label = page_label.clone();
+        let show_page = show_page.clone();
+        Rc::new(move || {
+            if current_pdf.borrow().is_none() {
+                page_label.set_text("Open a document first.");
+                return;
+            }
+            let Ok(page) = page_entry.text().trim().parse::<u32>() else {
+                page_label.set_text("Enter a page number.");
+                return;
+            };
+            let total = page_count.get().unwrap_or(u32::MAX);
+            if page == 0 || page > total {
+                page_label.set_text(&format!("There is no page {page}."));
+                return;
+            }
+            *current_page.borrow_mut() = page;
+            show_page();
+        })
+    };
+    {
+        let go_to_page = go_to_page.clone();
+        go_button.connect_clicked(move |_| go_to_page());
+    }
+    page_entry.connect_activate(move |_| go_to_page());
+
+    for (button, step) in [(&zoom_out_button, -25i32), (&zoom_in_button, 25i32)] {
+        let dpi = dpi.clone();
+        let current_pdf = current_pdf.clone();
+        let show_page = show_page.clone();
+        button.connect_clicked(move |_| {
+            let next = (dpi.get() as i32 + step).clamp(50, 300) as u32;
+            dpi.set(next);
+            if current_pdf.borrow().is_some() {
+                show_page();
+            }
+        });
+    }
+
+    let find_next: Rc<dyn Fn()> = {
+        let current_pdf = current_pdf.clone();
+        let current_page = current_page.clone();
+        let page_texts = page_texts.clone();
+        let find_entry = find_entry.clone();
+        let page_label = page_label.clone();
+        let show_page = show_page.clone();
+        Rc::new(move || {
+            let Some(pdf) = current_pdf.borrow().clone() else {
+                page_label.set_text("Open a document first.");
+                return;
+            };
+            let needle = find_entry.text().trim().to_lowercase();
+            if needle.is_empty() {
+                page_label.set_text("Type something to find.");
+                return;
+            }
+            if page_texts.borrow().is_none() {
+                match pdf_page_texts(&pdf) {
+                    Ok(texts) => *page_texts.borrow_mut() = Some(texts),
+                    Err(error) => {
+                        page_label.set_text(&format!("Search unavailable: {error}"));
+                        return;
+                    }
+                }
+            }
+            let found = page_texts
+                .borrow()
+                .as_ref()
+                .and_then(|pages| find_in_pages(pages, &needle, *current_page.borrow()));
+            match found {
+                Some(page) => {
+                    *current_page.borrow_mut() = page;
+                    show_page();
+                    page_label.set_text(&format!("{} - found on page {page}", page_label.text()));
+                }
+                None => {
+                    page_label.set_text(&format!("\"{needle}\" was not found in this document."))
+                }
+            }
+        })
+    };
+    {
+        let find_next = find_next.clone();
+        find_button.connect_clicked(move |_| find_next());
+    }
+    find_entry.connect_activate(move |_| find_next());
 
     back.connect_clicked(move |_| on_back());
 
@@ -4771,8 +5403,18 @@ fn format_number(n: f64) -> String {
 }
 
 fn request_power_action(action: &str) {
-    let command = if action == "reboot" { "reboot" } else { "poweroff" }.to_string();
-    let action_name = if action == "reboot" { "restart" } else { "shut down" }.to_string();
+    let command = if action == "reboot" {
+        "reboot"
+    } else {
+        "poweroff"
+    }
+    .to_string();
+    let action_name = if action == "reboot" {
+        "restart"
+    } else {
+        "shut down"
+    }
+    .to_string();
 
     let dialog = gtk::MessageDialog::builder()
         .text(format!("Confirm {action_name}?"))
