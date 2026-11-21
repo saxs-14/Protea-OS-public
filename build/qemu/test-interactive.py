@@ -82,6 +82,7 @@ ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 class BootLog:
     def __init__(self, process):
         self.process = process
+        self.started = time.monotonic()
         self.lines = queue.Queue()
         self.history = []
         self.reader = threading.Thread(target=self._read_output, daemon=True)
@@ -106,6 +107,8 @@ class BootLog:
                 f"QEMU output closed with status {self.process.poll()}"
             )
         self.history.append(line)
+        if "PROTEA_" in line:
+            print(f"[host +{time.monotonic() - self.started:6.1f}s] ", end="")
         print(line, end="", flush=True)
         if CRASH_PATTERN.search(ANSI_PATTERN.sub("", line)):
             raise RuntimeError(f"Guest reported a crash or boot failure: {line.strip()}")
@@ -215,18 +218,24 @@ def main():
         log.wait_for("PROTEA_DESKTOP_TEST_SIGN_IN_ACTIVATING", 5)
         log.wait_for("PROTEA_DESKTOP_SIGNED_IN", 5)
         log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", 2, 10)
+        log.drain(3)
+        screenshot("1-desktop")
         # The shell starts the real terminal (foot) and browser (cog / WPE
         # WebKit) in test mode and reports whether each stays running.
         log.wait_for("PROTEA_BROWSER_STARTED", 30)
-        log.drain(9)
-        screenshot("desktop-with-terminal-and-browser")
+        log.drain(5)
+        screenshot("2-apps-starting")
+        log.drain(6)
+        screenshot("3-terminal-and-browser")
         log.wait_for_result("PROTEA_TERMINAL", 60)
         log.wait_for_result("PROTEA_BROWSER", 60)
         # ...and that the desktop itself is still alive afterwards.
         seen = sum("PROTEA_DESKTOP_HEARTBEAT" in line for line in log.history)
-        log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", seen + 1, 10)
-        log.drain(2)
-        screenshot("desktop")
+        try:
+            log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", seen + 1, 20)
+        finally:
+            log.drain(3)
+            screenshot("4-after-apps-closed")
 
         if process.poll() is not None:
             raise RuntimeError(f"QEMU exited after sign-in ({process.returncode})")

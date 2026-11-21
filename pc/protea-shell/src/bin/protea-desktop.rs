@@ -211,7 +211,7 @@ fn main() -> glib::ExitCode {
             eprintln!("PROTEA_DESKTOP_TEST_MODE");
             // A few seconds after the scripted sign-in: start the real
             // terminal and browser and report whether they stay up.
-            glib::timeout_add_seconds_local(8, || {
+            glib::timeout_add_seconds_local(16, || {
                 run_external_app_self_test();
                 glib::ControlFlow::Break
             });
@@ -225,7 +225,11 @@ fn main() -> glib::ExitCode {
             let stack = stack.clone();
             glib::timeout_add_seconds_local(2, move || {
                 if stack.visible_child_name().as_deref() == Some("shell") {
-                    eprintln!("PROTEA_DESKTOP_HEARTBEAT");
+                    let uptime = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
+                    eprintln!(
+                        "PROTEA_DESKTOP_HEARTBEAT uptime={}",
+                        uptime.split_whitespace().next().unwrap_or("?")
+                    );
                 }
                 glib::ControlFlow::Continue
             });
@@ -2344,6 +2348,13 @@ fn run_external_app_self_test() {
             eprintln!("{verdict}");
             let _ = child.kill();
             let _ = child.wait();
+        }
+        let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+        eprintln!("[self-test] loadavg {}", load.trim());
+        let weston = std::fs::read_to_string("/var/log/weston.log").unwrap_or_default();
+        let lines: Vec<&str> = weston.lines().collect();
+        for line in &lines[lines.len().saturating_sub(30)..] {
+            eprintln!("[weston] {line}");
         }
         glib::ControlFlow::Break
     });
