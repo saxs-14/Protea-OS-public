@@ -169,5 +169,6 @@ jobs:
             qemu-iso-boot.log
             qemu-iso-boot.clean.log
             iso-file-list.txt
+            screenshots/
           if-no-files-found: warn
           retention-days: 14

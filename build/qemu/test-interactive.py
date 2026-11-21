@@ -6,11 +6,68 @@ import os
 import queue
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
+
+MONITOR_SOCKET = "/tmp/protea-qemu-monitor.sock"
+SCREENSHOT_DIR = Path("screenshots")
+
+
+def ppm_to_png(ppm_path, png_path):
+    """Converts QEMU's binary PPM (P6) screendump to PNG, stdlib only."""
+    data = Path(ppm_path).read_bytes()
+    fields = []
+    pos = 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        if data[pos:pos + 1] == b"#":
+            pos = data.index(b"\n", pos) + 1
+            continue
+        start = pos
+        while not data[pos:pos + 1].isspace():
+            pos += 1
+        fields.append(data[start:pos])
+    pos += 1
+    if fields[0] != b"P6" or int(fields[3]) != 255:
+        raise ValueError("unexpected screendump format")
+    width, height = int(fields[1]), int(fields[2])
+    pixels = data[pos:pos + width * height * 3]
+    stride = width * 3
+    raw = b"".join(b"\x00" + pixels[y * stride:(y + 1) * stride] for y in range(height))
+
+    def chunk(kind, body):
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
+
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw, 9))
+           + chunk(b"IEND", b""))
+    Path(png_path).write_bytes(png)
+
+
+def screenshot(name):
+    """Saves the guest display as screenshots/<name>.png. Never fails the test."""
+    try:
+        SCREENSHOT_DIR.mkdir(exist_ok=True)
+        ppm = SCREENSHOT_DIR / f"{name}.ppm"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as monitor:
+            monitor.settimeout(10)
+            monitor.connect(MONITOR_SOCKET)
+            monitor.sendall(f"screendump {ppm.resolve()}\n".encode())
+            time.sleep(2)
+        ppm_to_png(ppm, SCREENSHOT_DIR / f"{name}.png")
+        ppm.unlink()
+        print(f"PROTEA_SCREENSHOT {name}.png", flush=True)
+    except (OSError, ValueError) as error:
+        print(f"Screenshot {name} failed: {error}", flush=True)
 
 
 CRASH_PATTERN = re.compile(
@@ -63,6 +120,12 @@ class BootLog:
             if marker in line:
                 return
         raise TimeoutError(f"Timed out waiting for {marker}")
+
+    def drain(self, seconds):
+        """Keeps reading (and crash-checking) guest output for a while."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.next_line(min(0.25, deadline - time.monotonic()))
 
     def wait_for_result(self, prefix, timeout):
         """Waits for <prefix>_OK; fails at once on <prefix>_FAILED."""
@@ -127,6 +190,8 @@ def main():
             "user,id=net0",
             "-device",
             "virtio-net-pci,netdev=net0",
+            "-monitor",
+            f"unix:{MONITOR_SOCKET},server,nowait",
             "-append",
             "root=/dev/vda console=ttyS0 protea.qemu_test=1",
             "-nographic",
@@ -152,11 +217,16 @@ def main():
         log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", 2, 10)
         # The shell starts the real terminal (foot) and browser (cog / WPE
         # WebKit) in test mode and reports whether each stays running.
+        log.wait_for("PROTEA_BROWSER_STARTED", 30)
+        log.drain(9)
+        screenshot("desktop-with-terminal-and-browser")
         log.wait_for_result("PROTEA_TERMINAL", 60)
         log.wait_for_result("PROTEA_BROWSER", 60)
         # ...and that the desktop itself is still alive afterwards.
         seen = sum("PROTEA_DESKTOP_HEARTBEAT" in line for line in log.history)
         log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", seen + 1, 10)
+        log.drain(2)
+        screenshot("desktop")
 
         if process.poll() is not None:
             raise RuntimeError(f"QEMU exited after sign-in ({process.returncode})")
