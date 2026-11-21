@@ -25,3 +25,4 @@ android/**/build/
 **/.cargo/
 .cache/
 .ccache/
+__pycache__/
