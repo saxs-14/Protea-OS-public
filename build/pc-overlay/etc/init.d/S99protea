@@ -100,23 +100,22 @@ case "$1" in
           dbus-uuidgen --ensure 2>/dev/null || true
           PROTEA_SHELL_CMD="/usr/bin/dbus-run-session -- /usr/bin/protea-desktop"
         fi
-        # QEMU test mode only: log the Wayland protocol, but pass through
-        # just the shell's own output plus any wl_display error event. GTK
-        # only reports "Error 71 (Protocol error)" on its own; the error
-        # event carries the compositor's actual reason (object + message),
-        # which is what a failing boot test needs to show.
-        PROTEA_SHELL_DEBUG_PIPE=""
-        if [ "$PROTEA_QEMU_TEST" = "1" ] && command -v awk >/dev/null 2>&1; then
-          PROTEA_SHELL_CMD="env WAYLAND_DEBUG=1 $PROTEA_SHELL_CMD"
-          PROTEA_SHELL_DEBUG_PIPE="2>&1 | awk '!/^\[ *[0-9]+\.[0-9]+\]/ || /error\(/ { print; fflush() }'"
-        fi
+        # GSK_RENDERER=cairo: GTK draws with the CPU into wl_shm buffers
+        # instead of through OpenGL. This image's only GL is Mesa's
+        # software rasteriser (no hardware drivers are built), and the boot
+        # test's screenshots showed GTK's GL path stalling the shell's main
+        # loop for 9-19 s at a time - the window appeared ~20 s late, never
+        # went fullscreen and never repainted after sign-in - while foot,
+        # which draws to wl_shm, rendered immediately. (The WAYLAND_DEBUG
+        # protocol logging previously added here for the Error 71 crash is
+        # gone: that crash is fixed and the logging slowed every frame.)
         # UTF-8 locale for the session (foot requires one); generated at
         # build time by BR2_GENERATE_LOCALE.
         PROTEA_LANG=C
         if [ -e /usr/lib/locale/locale-archive ]; then
           PROTEA_LANG=en_US.UTF-8
         fi
-        su -s /bin/sh protea -c "LANG='$PROTEA_LANG' HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 $PROTEA_SHELL_CMD $PROTEA_SHELL_DEBUG_PIPE" &
+        su -s /bin/sh protea -c "LANG='$PROTEA_LANG' HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 GSK_RENDERER=cairo $PROTEA_SHELL_CMD" &
         echo "PROTEA_GRAPHICS_OK (wayland display: $WAYLAND_DISPLAY)"
         # weston.log was previously only dumped when the socket-wait loop
         # timed out, so in every run where protea-desktop actually crashes

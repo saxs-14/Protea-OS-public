@@ -17,6 +17,7 @@ from pathlib import Path
 
 MONITOR_SOCKET = "/tmp/protea-qemu-monitor.sock"
 SCREENSHOT_DIR = Path("screenshots")
+MAX_HEARTBEAT_GAP = 8.0
 
 
 def ppm_to_png(ppm_path, png_path):
@@ -236,6 +237,22 @@ def main():
         finally:
             log.drain(3)
             screenshot("4-after-apps-closed")
+
+        # Responsiveness: the shell heartbeats every 2 s with the guest's
+        # uptime. A long gap means its main loop was stalled (e.g. blocked
+        # in rendering) even if it eventually caught up.
+        uptimes = []
+        for line in log.history:
+            match = re.search(r"PROTEA_DESKTOP_HEARTBEAT uptime=([0-9.]+)", line)
+            if match:
+                uptimes.append(float(match.group(1)))
+        gaps = [later - earlier for earlier, later in zip(uptimes, uptimes[1:])]
+        worst = max(gaps, default=0.0)
+        print(f"PROTEA_HEARTBEAT_MAX_GAP {worst:.1f}s over {len(uptimes)} heartbeats", flush=True)
+        if worst > MAX_HEARTBEAT_GAP:
+            raise RuntimeError(
+                f"desktop main loop stalled for {worst:.1f}s (limit {MAX_HEARTBEAT_GAP}s)"
+            )
 
         if process.poll() is not None:
             raise RuntimeError(f"QEMU exited after sign-in ({process.returncode})")
