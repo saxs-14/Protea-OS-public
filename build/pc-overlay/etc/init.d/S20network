@@ -1,20 +1,44 @@
 #!/bin/sh
+# Brings up every wired network interface with DHCP. Real PCs name their
+# NIC enp3s0/eno1/etc. rather than eth0, so interfaces are discovered
+# from /sys instead of assuming one name. Wireless interfaces (those with
+# a "wireless" or "phy80211" entry) are skipped - there is no Wi-Fi stack.
+wired_interfaces() {
+  for path in /sys/class/net/*; do
+    name="${path##*/}"
+    [ "$name" = "lo" ] && continue
+    [ -e "$path/wireless" ] && continue
+    [ -e "$path/phy80211" ] && continue
+    [ -e "$path/device" ] || continue
+    echo "$name"
+  done
+}
+
 case "$1" in
   start)
     echo "Starting Protea network..."
-    if command -v ip >/dev/null 2>&1; then
-      ip link set eth0 up 2>/dev/null || true
-    fi
-    if command -v udhcpc >/dev/null 2>&1; then
-      udhcpc -i eth0 -q -n -t 5 -T 3 >/var/log/protea-network.log 2>&1 &
-    else
-      echo "Protea: DHCP client unavailable."
-    fi
+    for iface in $(wired_interfaces); do
+      if command -v ip >/dev/null 2>&1; then
+        ip link set "$iface" up 2>/dev/null || true
+      fi
+      if command -v udhcpc >/dev/null 2>&1; then
+        udhcpc -i "$iface" -b -t 5 -T 3 -p "/var/run/udhcpc.$iface.pid" \
+          >>/var/log/protea-network.log 2>&1 &
+      else
+        echo "Protea: DHCP client unavailable."
+        break
+      fi
+    done
     ;;
   stop)
-    if command -v ip >/dev/null 2>&1; then
-      ip link set eth0 down 2>/dev/null || true
-    fi
+    for iface in $(wired_interfaces); do
+      if [ -f "/var/run/udhcpc.$iface.pid" ]; then
+        kill "$(cat "/var/run/udhcpc.$iface.pid")" 2>/dev/null || true
+      fi
+      if command -v ip >/dev/null 2>&1; then
+        ip link set "$iface" down 2>/dev/null || true
+      fi
+    done
     ;;
 esac
 exit 0

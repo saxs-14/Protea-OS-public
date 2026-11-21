@@ -20,7 +20,8 @@ file "${IMAGES}/rootfs.iso9660" | grep -qi 'ISO 9660' || fail "rootfs.iso9660 is
 ok "image formats are recognised"
 
 if command -v debugfs >/dev/null; then
-  for path in /usr/bin/protea-core /usr/bin/protea-desktop /etc/init.d/S99protea; do
+  for path in /usr/bin/protea-core /usr/bin/protea-desktop /etc/init.d/S99protea \
+    /usr/bin/foot /usr/bin/cog /usr/bin/cogctl /usr/share/protea/browser-home.html; do
     debugfs -R "stat $path" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q 'Inode:' || fail "rootfs.ext2 does not contain $path"
   done
   debugfs -R "cat /etc/passwd" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q '^protea:' || fail "rootfs.ext2 does not contain the unprivileged protea account"
@@ -36,6 +37,9 @@ grep -q 'BR2_TOOLCHAIN_EXTERNAL=y' "${BUILD_DIR}/.config" || fail "external tool
 grep -q 'BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y' "${BUILD_DIR}/.config" || fail "Bootlin toolchain provider is not enabled"
 grep -q 'BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y' "${BUILD_DIR}/.config" || fail "pinned x86_64 glibc toolchain profile is not enabled"
 grep -q 'BR2_TARGET_ROOTFS_ISO9660=y' "${BUILD_DIR}/.config" || fail "ISO output is not enabled"
+grep -q 'BR2_PACKAGE_FOOT=y' "${BUILD_DIR}/.config" || fail "terminal (foot) is not enabled - a dependency was likely unmet"
+grep -q 'BR2_PACKAGE_WPEWEBKIT=y' "${BUILD_DIR}/.config" || fail "browser engine (wpewebkit) is not enabled - a dependency was likely unmet"
+grep -q 'BR2_PACKAGE_COG=y' "${BUILD_DIR}/.config" || fail "browser (cog) is not enabled - a dependency was likely unmet"
 ok "Buildroot configuration contains required Protea targets"
 
 echo "Protea PC artifact validation passed."

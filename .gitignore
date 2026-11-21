@@ -24,3 +24,4 @@ android/**/build/
 **/vendor/
 **/.cargo/
 .cache/
+.ccache/

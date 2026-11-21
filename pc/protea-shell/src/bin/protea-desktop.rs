@@ -120,6 +120,10 @@ fn main() -> glib::ExitCode {
                 open_pdf_viewer_window(app);
                 return;
             }
+            Some("browser") => {
+                open_browser_window(app);
+                return;
+            }
             _ => {}
         }
 
@@ -205,6 +209,12 @@ fn main() -> glib::ExitCode {
             .unwrap_or(false)
         {
             eprintln!("PROTEA_DESKTOP_TEST_MODE");
+            // A few seconds after the scripted sign-in: start the real
+            // terminal and browser and report whether they stay up.
+            glib::timeout_add_seconds_local(8, || {
+                run_external_app_self_test();
+                glib::ControlFlow::Break
+            });
             let sign_in_button = sign_in_button.clone();
             glib::timeout_add_seconds_local(3, move || {
                 eprintln!("PROTEA_DESKTOP_TEST_SIGN_IN_ACTIVATING");
@@ -753,6 +763,14 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     start_notification_server(display_toast.clone(), notification_center.clone());
     start_calendar_reminders(notification_center.clone(), display_toast.clone());
 
+    // The taskbar's running-apps row, created before the app pages so the
+    // ones that open external windows (Browser, Dev Tools' terminal) can
+    // list them there.
+    let running_box = Box::new(Orientation::Horizontal, 6);
+    running_box.set_hexpand(true);
+    let running_apps: RunningApps = Rc::new(RefCell::new(Vec::new()));
+    let external_launcher = tracking_launcher(running_apps.clone(), running_box.clone());
+
     let app_stack = Stack::new();
     app_stack.set_hexpand(true);
     app_stack.set_vexpand(true);
@@ -835,9 +853,11 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     }
     {
         let back_stack = app_stack.clone();
-        let devtools_page = build_devtools_page("← Back", move || {
-            back_stack.set_visible_child_name("desktop");
-        });
+        let devtools_page = build_devtools_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            external_launcher.clone(),
+        );
         app_stack.add_named(&devtools_page, Some("devtools"));
     }
     {
@@ -855,6 +875,15 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
             back_stack.set_visible_child_name("desktop");
         });
         app_stack.add_named(&pdf_viewer_page, Some("pdfviewer"));
+    }
+    {
+        let back_stack = app_stack.clone();
+        let browser_page = build_browser_page(
+            "← Back",
+            move || back_stack.set_visible_child_name("desktop"),
+            external_launcher.clone(),
+        );
+        app_stack.add_named(&browser_page, Some("browser"));
     }
 
     app_stack.set_visible_child_name("desktop");
@@ -876,8 +905,9 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     // them" behaviour - instant, no process spawn, no window-manager
     // protocol needed since it's all one Stack in one process.
     let pinned = Box::new(Orientation::Horizontal, 4);
-    let pinned_apps: [(&str, &str); 9] = [
+    let pinned_apps: [(&str, &str); 10] = [
         ("Desktop", "desktop"),
+        ("Browser", "browser"),
         ("Files", "files"),
         ("Settings", "settings"),
         ("Notes", "notes"),
@@ -904,10 +934,7 @@ fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::Overlay {
     pinned_scroller.set_child(Some(&pinned));
     taskbar.append(&pinned_scroller);
 
-    let running_box = Box::new(Orientation::Horizontal, 6);
-    running_box.set_hexpand(true);
     taskbar.append(&running_box);
-    let running_apps: RunningApps = Rc::new(RefCell::new(Vec::new()));
 
     {
         let running_apps = running_apps.clone();
@@ -1183,6 +1210,10 @@ struct NotificationEntry {
     /// Called once when the entry leaves the centre (Dismiss, Clear all,
     /// an action, or being pushed out by the history limit).
     on_closed: Option<Rc<dyn Fn()>>,
+    /// Body uses the spec's markup subset (sanitised before display).
+    body_markup: bool,
+    /// Sender's image: image-data, image-path or a file app_icon.
+    icon: Option<gtk::gdk_pixbuf::Pixbuf>,
 }
 
 impl NotificationEntry {
@@ -1196,6 +1227,8 @@ impl NotificationEntry {
             actions: Vec::new(),
             on_action: None,
             on_closed: None,
+            body_markup: false,
+            icon: None,
         }
     }
 }
@@ -1440,10 +1473,26 @@ impl NotificationCenter {
         summary_label.set_halign(gtk::Align::Start);
         summary_label.set_wrap(true);
         summary_label.set_xalign(0.0);
-        row.append(&summary_label);
+        summary_label.set_hexpand(true);
+        let head = Box::new(Orientation::Horizontal, 8);
+        if let Some(icon) = &entry.icon {
+            let picture = gtk::Picture::new();
+            display_pixbuf(&picture, icon);
+            picture.set_size_request(NOTIFICATION_ICON_SIZE, NOTIFICATION_ICON_SIZE);
+            picture.set_valign(gtk::Align::Start);
+            head.append(&picture);
+        }
+        head.append(&summary_label);
+        row.append(&head);
 
         if !entry.body.is_empty() {
-            let body_label = Label::new(Some(&entry.body));
+            let body_label = Label::new(None);
+            if entry.body_markup {
+                // Always valid Pango markup - see protea_core::markup.
+                body_label.set_markup(&protea_core::markup::sanitize_body(&entry.body));
+            } else {
+                body_label.set_text(&entry.body);
+            }
             body_label.set_halign(gtk::Align::Start);
             body_label.set_wrap(true);
             body_label.set_xalign(0.0);
@@ -1594,6 +1643,90 @@ fn toast_duration_ms(expire_timeout: i32) -> u64 {
     }
 }
 
+const NOTIFICATION_ICON_SIZE: i32 = 40;
+
+/// The notification's image, by the spec's priority: image-data,
+/// image-path, app_icon, then the deprecated icon_data. Only raw pixel
+/// data and file paths/file:// URIs are used; themed icon names are
+/// skipped (icon-theme lookups are kept off this image).
+fn notification_icon(
+    hints: &HashMap<String, glib::Variant>,
+    app_icon: &str,
+) -> Option<gtk::gdk_pixbuf::Pixbuf> {
+    let from_data = |key: &str| hints.get(key).and_then(pixbuf_from_image_data);
+    let from_path = |key: &str| {
+        hints
+            .get(key)
+            .and_then(|value| value.get::<String>())
+            .and_then(|path| pixbuf_from_icon_path(&path))
+    };
+    from_data("image-data")
+        .or_else(|| from_data("image_data"))
+        .or_else(|| from_path("image-path"))
+        .or_else(|| from_path("image_path"))
+        .or_else(|| pixbuf_from_icon_path(app_icon))
+        .or_else(|| from_data("icon_data"))
+}
+
+/// An image-data hint: (width, height, rowstride, has_alpha,
+/// bits_per_sample, channels, data). Every field is checked before the
+/// pixels are handed to gdk-pixbuf, which trusts them completely.
+fn pixbuf_from_image_data(value: &glib::Variant) -> Option<gtk::gdk_pixbuf::Pixbuf> {
+    if value.n_children() != 7 {
+        return None;
+    }
+    let width = value.child_value(0).get::<i32>()?;
+    let height = value.child_value(1).get::<i32>()?;
+    let rowstride = value.child_value(2).get::<i32>()?;
+    let has_alpha = value.child_value(3).get::<bool>()?;
+    let bits = value.child_value(4).get::<i32>()?;
+    let channels = value.child_value(5).get::<i32>()?;
+    let data = value.child_value(6).get::<Vec<u8>>()?;
+    let expected_channels = if has_alpha { 4 } else { 3 };
+    if !(1..=1024).contains(&width)
+        || !(1..=1024).contains(&height)
+        || bits != 8
+        || channels != expected_channels
+        || rowstride < width * channels
+    {
+        return None;
+    }
+    // The last row only needs width*channels bytes, not a full stride.
+    let needed = (rowstride as usize) * (height as usize - 1) + (width * channels) as usize;
+    if data.len() < needed {
+        return None;
+    }
+    let bytes = glib::Bytes::from_owned(data);
+    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_bytes(
+        &bytes,
+        gtk::gdk_pixbuf::Colorspace::Rgb,
+        has_alpha,
+        8,
+        width,
+        height,
+        rowstride,
+    );
+    pixbuf.scale_simple(
+        NOTIFICATION_ICON_SIZE,
+        NOTIFICATION_ICON_SIZE,
+        gtk::gdk_pixbuf::InterpType::Bilinear,
+    )
+}
+
+fn pixbuf_from_icon_path(path: &str) -> Option<gtk::gdk_pixbuf::Pixbuf> {
+    let path = path.strip_prefix("file://").unwrap_or(path);
+    if !path.starts_with('/') || !std::path::Path::new(path).is_file() {
+        return None;
+    }
+    gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(
+        path,
+        NOTIFICATION_ICON_SIZE,
+        NOTIFICATION_ICON_SIZE,
+        true,
+    )
+    .ok()
+}
+
 fn handle_notifications_call(
     connection: &gtk::gio::DBusConnection,
     method: &str,
@@ -1607,9 +1740,15 @@ fn handle_notifications_call(
         "GetCapabilities" => {
             // "persistence": notifications stay in the centre until
             // dismissed. "actions": senders' action buttons are shown.
+            // "body-markup": <b> <i> <u> are rendered, links/images are
+            // flattened to text. "icon-static": image-data, image-path and
+            // file-path app icons are shown (themed icon names are not -
+            // icon-theme lookups are avoided on this image).
             let capabilities = vec![
                 "actions".to_string(),
                 "body".to_string(),
+                "body-markup".to_string(),
+                "icon-static".to_string(),
                 "persistence".to_string(),
             ];
             invocation.return_value(Some(&(capabilities,).to_variant()));
@@ -1632,6 +1771,7 @@ fn handle_notifications_call(
             };
             let app_name = text(0);
             let replaces_id = params.child_value(1).get::<u32>().unwrap_or(0);
+            let app_icon = text(2);
             let summary = text(3);
             let body = text(4);
             // Flat list of alternating key, label.
@@ -1644,12 +1784,16 @@ fn handle_notifications_call(
                 .filter(|pair| pair.len() == 2)
                 .map(|pair| (pair[0].clone(), pair[1].clone()))
                 .collect();
-            // Urgency hint: 0 low, 1 normal, 2 critical.
-            let urgency = params
+            let hints = params
                 .child_value(6)
                 .get::<HashMap<String, glib::Variant>>()
-                .and_then(|hints| hints.get("urgency").and_then(|value| value.get::<u8>()))
+                .unwrap_or_default();
+            // Urgency hint: 0 low, 1 normal, 2 critical.
+            let urgency = hints
+                .get("urgency")
+                .and_then(|value| value.get::<u8>())
                 .unwrap_or(1);
+            let icon = notification_icon(&hints, &app_icon);
             let expire_timeout = params.child_value(7).get::<i32>().unwrap_or(-1);
 
             let id = if replaces_id != 0 {
@@ -1683,10 +1827,11 @@ fn handle_notifications_call(
                 Rc::new(move || emit_notification_closed(&connection, id, CLOSED_DISMISSED_BY_USER))
             };
 
-            let toast_line = if body.is_empty() {
+            let plain_body = protea_core::markup::strip_markup(&body);
+            let toast_line = if plain_body.is_empty() {
                 format!("{app}: {summary}")
             } else {
-                format!("{app}: {summary} - {body}")
+                format!("{app}: {summary} - {plain_body}")
             };
 
             // Always kept in the centre - in Gaming/Dev mode that's where
@@ -1700,6 +1845,8 @@ fn handle_notifications_call(
                 actions,
                 on_action: Some(on_action),
                 on_closed: Some(on_closed),
+                body_markup: true,
+                icon,
             });
             if urgency >= 2 || !current_mode_policy().suppress_nonessential_notifications {
                 display_toast(&toast_line, toast_duration_ms(expire_timeout));
@@ -1887,40 +2034,63 @@ fn detect_battery() -> bool {
         .unwrap_or(false)
 }
 
-/// eth0 is the only interface Protea brings up (see build/pc-overlay's
-/// S20network: `ip link set eth0 up` + `udhcpc -i eth0`) - there is no
-/// Wi-Fi stack and no static-IP configuration to show, so this is a
-/// status readout, not a settings surface. `ip` is already relied on by
-/// S20network, so it is known to be present on this image.
-fn detect_network_status() -> String {
-    let operstate = std::fs::read_to_string("/sys/class/net/eth0/operstate")
-        .map(|value| value.trim().to_string())
-        .unwrap_or_else(|_| "unknown".to_string());
-
-    if operstate != "up" {
-        return "eth0: not connected".to_string();
-    }
-
-    let output_text = std::process::Command::new("ip")
-        .args(["-4", "-o", "addr", "show", "eth0"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok());
-
-    let address = output_text
-        .as_deref()
-        .and_then(|text| {
-            let mut words = text.split_whitespace();
-            words.find(|&word| word == "inet")?;
-            words.next()
+/// Wired interfaces as S20network sees them: real network devices that
+/// aren't loopback or wireless (real PCs name theirs enp3s0/eno1, not
+/// eth0). There is no Wi-Fi stack and no static-IP configuration, so
+/// this is a status readout, not a settings surface.
+fn wired_interfaces() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    let path = entry.path();
+                    entry.file_name() != "lo"
+                        && !path.join("wireless").exists()
+                        && !path.join("phy80211").exists()
+                        && path.join("device").exists()
+                })
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .collect()
         })
-        .map(|cidr| cidr.split('/').next().unwrap_or(cidr).to_string());
+        .unwrap_or_default();
+    names.sort();
+    names
+}
 
-    match address {
-        Some(ip) => format!("eth0: {ip} (DHCP)"),
-        None => "eth0: connected, no address yet".to_string(),
+fn detect_network_status() -> String {
+    let interfaces = wired_interfaces();
+    if interfaces.is_empty() {
+        return "No wired network adapter found".to_string();
     }
+    let mut lines = Vec::new();
+    for iface in interfaces {
+        let operstate = std::fs::read_to_string(format!("/sys/class/net/{iface}/operstate"))
+            .map(|value| value.trim().to_string())
+            .unwrap_or_else(|_| "unknown".to_string());
+        if operstate != "up" {
+            lines.push(format!("{iface}: not connected"));
+            continue;
+        }
+        let address = std::process::Command::new("ip")
+            .args(["-4", "-o", "addr", "show", &iface])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|text| {
+                let mut words = text.split_whitespace();
+                words.find(|&word| word == "inet")?;
+                words
+                    .next()
+                    .map(|cidr| cidr.split('/').next().unwrap_or(cidr).to_string())
+            });
+        lines.push(match address {
+            Some(ip) => format!("{iface}: {ip} (DHCP)"),
+            None => format!("{iface}: connected, no address yet"),
+        });
+    }
+    lines.join("\n")
 }
 
 /// Where a launcher entry's Exec command should go. Protea's own bundled
@@ -1944,6 +2114,7 @@ fn classify_internal_app(command: &[String]) -> Option<&'static str> {
         "devtools" => Some("devtools"),
         "photos" => Some("photos"),
         "pdfviewer" => Some("pdfviewer"),
+        "browser" => Some("browser"),
         _ => None,
     }
 }
@@ -2034,6 +2205,345 @@ fn open_app_launcher(
 /// Adds a taskbar entry for a just-launched app. Protea cannot focus or
 /// restore the app's real window yet (no compositor shell-protocol
 /// integration), so the entry's one honest action is ending the process.
+/// Starts a program that opens its own Wayland window (terminal,
+/// browser) and returns its pid. The shell's launcher also lists it in
+/// the taskbar's running-apps row so it can be ended from there.
+type ExternalLauncher = Rc<dyn Fn(&str, std::process::Command) -> std::io::Result<u32>>;
+
+fn tracking_launcher(running_apps: RunningApps, running_box: Box) -> ExternalLauncher {
+    Rc::new(move |name: &str, mut command: std::process::Command| {
+        let child = command.spawn()?;
+        let pid = child.id();
+        spawn_tracked(child, name, running_apps.clone(), &running_box);
+        Ok(pid)
+    })
+}
+
+/// For the standalone `--app` windows, which have no taskbar: the child
+/// is reaped on a thread so it never lingers as a zombie.
+fn untracked_launcher() -> ExternalLauncher {
+    Rc::new(|_name: &str, mut command: std::process::Command| {
+        let mut child = command.spawn()?;
+        let pid = child.id();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(pid)
+    })
+}
+
+/// True while `pid` exists and isn't a zombie (taskbar children are
+/// reaped every 2 s, so a finished app turns false within that).
+fn process_running(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit_once(')').and_then(|(_, rest)| {
+                rest.split_whitespace()
+                    .next()
+                    .map(|state| state != "Z" && state != "X")
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn program_in_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+        .unwrap_or(false)
+}
+
+/// foot: a native Wayland terminal (real PTY, colours, full-screen
+/// programs like vi/top). Optionally runs `program` instead of a shell.
+fn terminal_command(program: &[String]) -> std::process::Command {
+    let mut command = std::process::Command::new("foot");
+    if let Ok(home) = std::env::var("HOME") {
+        command.current_dir(home);
+    }
+    // foot needs a UTF-8 locale; S99protea sets LANG, this is a fallback.
+    if std::env::var_os("LANG").is_none() {
+        command.env("LANG", "C.UTF-8");
+    }
+    if !program.is_empty() {
+        command.arg("--");
+        command.args(program);
+    }
+    command
+}
+
+const BROWSER_HOME: &str = "file:///usr/share/protea/browser-home.html";
+
+/// cog: the WPE WebKit browser shell, on its Wayland platform plug-in.
+/// `size` sets its window size (it has no decorations to resize with).
+fn browser_command(url: &str, size: Option<(i32, i32)>) -> std::process::Command {
+    let mut command = std::process::Command::new("cog");
+    command.arg("--platform=wl").arg(url);
+    if let Some((width, height)) = size {
+        command.env("COG_PLATFORM_WL_VIEW_WIDTH", width.to_string());
+        command.env("COG_PLATFORM_WL_VIEW_HEIGHT", height.to_string());
+    }
+    command
+}
+
+/// Sends a command to the running cog over D-Bus (open/previous/next/
+/// reload/quit) without blocking the UI.
+fn cogctl(args: &[&str]) -> std::io::Result<()> {
+    let mut child = std::process::Command::new("cogctl").args(args).spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// QEMU test mode only: starts the terminal and the browser exactly as
+/// the shell does, then reports whether each was still running 15 s
+/// later, with the tail of its output. Both are closed afterwards.
+fn run_external_app_self_test() {
+    let tests = [
+        (
+            "terminal",
+            "PROTEA_TERMINAL",
+            terminal_command(&["sleep".to_string(), "120".to_string()]),
+        ),
+        (
+            "browser",
+            "PROTEA_BROWSER",
+            browser_command(BROWSER_HOME, Some((800, 560))),
+        ),
+    ];
+    let mut started = Vec::new();
+    for (name, marker, mut command) in tests {
+        let log_path = format!("/tmp/protea-{name}-test.log");
+        if let Ok(file) = std::fs::File::create(&log_path) {
+            if let Ok(copy) = file.try_clone() {
+                command.stdout(copy);
+            }
+            command.stderr(file);
+        }
+        match command.spawn() {
+            Ok(child) => {
+                eprintln!("{marker}_STARTED");
+                started.push((marker, log_path, child));
+            }
+            Err(error) => eprintln!("{marker}_FAILED could not start: {error}"),
+        }
+    }
+    let started = RefCell::new(started);
+    glib::timeout_add_seconds_local(15, move || {
+        for (marker, log_path, mut child) in started.borrow_mut().drain(..) {
+            let verdict = match child.try_wait() {
+                Ok(None) => format!("{marker}_OK"),
+                Ok(Some(status)) => format!("{marker}_FAILED exited early ({status})"),
+                Err(error) => format!("{marker}_FAILED {error}"),
+            };
+            let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+            let lines: Vec<&str> = log.lines().collect();
+            for line in &lines[lines.len().saturating_sub(25)..] {
+                eprintln!("[{marker} log] {line}");
+            }
+            eprintln!("{verdict}");
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        glib::ControlFlow::Break
+    });
+}
+
+/// Browser's real content: an address bar and navigation controls that
+/// drive cog (WPE WebKit) in its own window. WebKit renders the pages -
+/// HTML5, CSS, JavaScript, HTTPS - and this page is its chrome, talking
+/// to it through cogctl over the session bus. Weston has no taskbar
+/// protocol, so the browser window can't be raised from here: Super+Tab
+/// switches between it and the desktop.
+fn build_browser_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    launch: ExternalLauncher,
+) -> Box {
+    let root = Box::new(Orientation::Vertical, 10);
+    root.set_margin_top(16);
+    root.set_margin_bottom(16);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
+
+    let title = Label::new(Some("Browser"));
+    title.add_css_class("title-2");
+    root.append(&title);
+
+    let address_row = Box::new(Orientation::Horizontal, 8);
+    let address = gtk::Entry::new();
+    address.set_placeholder_text(Some("Search or enter an address"));
+    address.set_hexpand(true);
+    let go_button = Button::with_label("Go");
+    go_button.add_css_class("suggested-action");
+    address_row.append(&address);
+    address_row.append(&go_button);
+    root.append(&address_row);
+
+    let nav_row = Box::new(Orientation::Horizontal, 8);
+    let back_button = Button::with_label("Back");
+    let forward_button = Button::with_label("Forward");
+    let reload_button = Button::with_label("Reload");
+    let home_button = Button::with_label("Home");
+    let close_button = Button::with_label("Close Browser");
+    for button in [
+        &back_button,
+        &forward_button,
+        &reload_button,
+        &home_button,
+        &close_button,
+    ] {
+        nav_row.append(button);
+    }
+    root.append(&nav_row);
+
+    let status = Label::new(Some(
+        "Pages open in the Browser window. Super+Tab switches between it and the desktop; Close Browser ends it.",
+    ));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    root.append(&status);
+
+    let spacer = Box::new(Orientation::Vertical, 0);
+    spacer.set_vexpand(true);
+    root.append(&spacer);
+
+    let back = Button::with_label(back_label);
+    root.append(&back);
+    back.connect_clicked(move |_| on_back());
+
+    if !program_in_path("cog") {
+        status.set_text("The browser engine (cog / WPE WebKit) is not installed in this build.");
+        for widget in [
+            address.upcast_ref::<gtk::Widget>(),
+            go_button.upcast_ref(),
+            back_button.upcast_ref(),
+            forward_button.upcast_ref(),
+            reload_button.upcast_ref(),
+            home_button.upcast_ref(),
+            close_button.upcast_ref(),
+        ] {
+            widget.set_sensitive(false);
+        }
+        return root;
+    }
+
+    let browser_pid: Rc<Cell<Option<u32>>> = Rc::new(Cell::new(None));
+    let running = {
+        let browser_pid = browser_pid.clone();
+        move || browser_pid.get().is_some_and(process_running)
+    };
+
+    let open_url: Rc<dyn Fn(&str)> = {
+        let browser_pid = browser_pid.clone();
+        let running = running.clone();
+        let status = status.clone();
+        let root = root.clone();
+        Rc::new(move |text: &str| {
+            let Some(url) = protea_core::web::normalize_url(text) else {
+                status.set_text("Type an address or something to search for.");
+                return;
+            };
+            if running() {
+                match cogctl(&["open", url.as_str()]) {
+                    Ok(()) => status.set_text(&format!(
+                        "Opening {url} in the Browser window (Super+Tab to see it)."
+                    )),
+                    Err(error) => status.set_text(&format!("Could not reach the browser: {error}")),
+                }
+                return;
+            }
+            // Most of the screen, leaving room around it to click back
+            // to the desktop.
+            let size = root
+                .root()
+                .map(|window| (window.width() * 9 / 10, window.height() * 85 / 100))
+                .filter(|(width, height)| *width > 200 && *height > 200);
+            match launch("Browser", browser_command(&url, size)) {
+                Ok(pid) => {
+                    browser_pid.set(Some(pid));
+                    status.set_text(&format!("Opening {url}..."));
+                }
+                Err(error) => status.set_text(&format!("Could not start the browser: {error}")),
+            }
+        })
+    };
+
+    {
+        let open_url = open_url.clone();
+        let address = address.clone();
+        go_button.connect_clicked(move |_| open_url(&address.text()));
+    }
+    {
+        let open_url = open_url.clone();
+        address.connect_activate(move |entry| open_url(&entry.text()));
+    }
+    {
+        let open_url = open_url.clone();
+        home_button.connect_clicked(move |_| open_url(BROWSER_HOME));
+    }
+
+    for (button, action, label) in [
+        (&back_button, "previous", "Back"),
+        (&forward_button, "next", "Forward"),
+        (&reload_button, "reload", "Reload"),
+    ] {
+        let running = running.clone();
+        let status = status.clone();
+        button.connect_clicked(move |_| {
+            if !running() {
+                status.set_text("The browser isn't open - type an address and press Go.");
+                return;
+            }
+            if let Err(error) = cogctl(&[action]) {
+                status.set_text(&format!("{label} failed: {error}"));
+            }
+        });
+    }
+
+    {
+        let browser_pid = browser_pid.clone();
+        let status = status.clone();
+        close_button.connect_clicked(move |_| {
+            let Some(pid) = browser_pid.get().filter(|pid| process_running(*pid)) else {
+                status.set_text("The browser isn't open.");
+                return;
+            };
+            let _ = cogctl(&["quit"]);
+            // If it doesn't quit on request, end it.
+            let status = status.clone();
+            glib::timeout_add_seconds_local(3, move || {
+                if process_running(pid) {
+                    let _ = std::process::Command::new("kill")
+                        .arg(pid.to_string())
+                        .status();
+                }
+                status.set_text("Browser closed.");
+                glib::ControlFlow::Break
+            });
+            browser_pid.set(None);
+        });
+    }
+
+    root
+}
+
+/// Standalone `protea-desktop --app browser` debug entry point.
+fn open_browser_window(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Browser")
+        .default_width(640)
+        .default_height(320)
+        .build();
+
+    let window_close = window.clone();
+    let page = build_browser_page("Close", move || window_close.close(), untracked_launcher());
+    window.set_child(Some(&page));
+    window.present();
+}
+
 fn spawn_tracked(
     child: std::process::Child,
     name: &str,
@@ -2089,13 +2599,28 @@ fn discover_applications() -> Vec<(String, Vec<String>)> {
                 continue;
             };
 
-            if hidden || no_display || terminal || !desktop_entry_supported(&try_exec) {
+            if hidden || no_display || !desktop_entry_supported(&try_exec) {
+                continue;
+            }
+            // foot's client/server pair needs a running foot server, which
+            // Protea doesn't start; plain "foot" is the terminal entry.
+            let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if file_name == "footclient.desktop" || file_name == "foot-server.desktop" {
                 continue;
             }
 
-            let Some(command) = parse_exec_command(&exec) else {
+            let Some(mut command) = parse_exec_command(&exec) else {
                 continue;
             };
+            // Terminal=true programs run inside foot when it's installed.
+            if terminal {
+                if !program_in_path("foot") {
+                    continue;
+                }
+                let mut wrapped = vec!["foot".to_string(), "--".to_string()];
+                wrapped.append(&mut command);
+                command = wrapped;
+            }
 
             apps.entry(name).or_insert(command);
         }
@@ -4233,7 +4758,11 @@ fn detect_uptime() -> String {
 /// shell commands typed by the device's own owner, with no remote
 /// input involved, is the same trust model as any terminal app - this
 /// is not treated as a sandboxing problem for that reason.
-fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
+fn build_devtools_page(
+    back_label: &str,
+    on_back: impl Fn() + 'static,
+    launch: ExternalLauncher,
+) -> Box {
     let root = Box::new(Orientation::Vertical, 10);
     root.set_margin_top(16);
     root.set_margin_bottom(16);
@@ -4271,6 +4800,10 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
     command_row.append(&command_entry);
     command_row.append(&run_button);
     command_row.append(&restart_button);
+    // A real terminal (foot) in its own window, for full-screen programs
+    // and anything needing a TTY - the session above is not a terminal.
+    let terminal_button = Button::with_label("Open Terminal");
+    command_row.append(&terminal_button);
     root.append(&command_row);
 
     let notify_test = Button::with_label("Send test notification over D-Bus");
@@ -4399,6 +4932,20 @@ fn build_devtools_page(back_label: &str, on_back: impl Fn() + 'static) -> Box {
                 let _ = active.child.wait();
             }
             output_view.buffer().set_text("[shell restarted]\n");
+        });
+    }
+    {
+        let status = status.clone();
+        terminal_button.connect_clicked(move |_| {
+            if !program_in_path("foot") {
+                status.set_text("The terminal app (foot) is not installed in this build.");
+                return;
+            }
+            match launch("Terminal", terminal_command(&[])) {
+                Ok(_) => status
+                    .set_text("Terminal opened in its own window (Super+Tab switches windows)."),
+                Err(error) => status.set_text(&format!("Could not open the terminal: {error}")),
+            }
         });
     }
 
@@ -4543,7 +5090,7 @@ fn open_devtools_window(app: &Application) {
         .build();
 
     let window_close = window.clone();
-    let page = build_devtools_page("Close", move || window_close.close());
+    let page = build_devtools_page("Close", move || window_close.close(), untracked_launcher());
     window.set_child(Some(&page));
     window.present();
 }

@@ -21,7 +21,9 @@ concurrency:
 jobs:
   build-and-boot:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # WPE WebKit (the browser engine) is a multi-hour compile on a cold
+    # ccache; GitHub's limit for a hosted job is 360 minutes.
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +46,16 @@ jobs:
           path: .cache
           key: protea-buildroot-2025.02.18
 
+      # Compiler cache for the Buildroot build (BR2_CCACHE_DIR=.ccache).
+      # Restored from the newest previous run and saved even when this run
+      # fails or is cancelled, so a WebKit compile is never thrown away.
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: protea-ccache-${{ github.run_id }}
+          restore-keys: protea-ccache-
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -55,6 +67,13 @@ jobs:
         run: |
           chmod +x build/fetch-buildroot.sh build/build-pc.sh build/prepare-pc-overlay.sh build/qemu/run-console.sh build/validate-pc-image.sh
           ./build/build-pc.sh
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: protea-ccache-${{ github.run_id }}
 
       - name: Verify expected image artifacts
         run: |
@@ -72,7 +91,7 @@ jobs:
       - name: Boot PC image and exercise desktop in QEMU
         run: |
           set +e
-          timeout 90s python3 build/qemu/test-interactive.py \
+          timeout 240s python3 build/qemu/test-interactive.py \
             --kernel output/pc/images/bzImage \
             --rootfs output/pc/images/rootfs.ext2 > qemu-boot.log 2>&1
           code=$?
@@ -91,8 +110,8 @@ jobs:
           if [ -w /dev/kvm ]; then
             KVM_FLAGS=(-enable-kvm -cpu host)
           fi
-          timeout 90s qemu-system-x86_64 \
-            -m 1024 -smp 2 \
+          timeout 150s qemu-system-x86_64 \
+            -m 2048 -smp 2 \
             "${KVM_FLAGS[@]}" \
             -cdrom output/pc/images/rootfs.iso9660 \
             -boot order=d \

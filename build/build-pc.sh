@@ -158,11 +158,42 @@ append_config "BR2_PACKAGE_POPPLER_UTILS" "y"
 # this x86_64 glibc toolchain. Also installs S30dbus-daemon (system bus),
 # which is harmless here.
 append_config "BR2_PACKAGE_DBUS" "y"
+# Terminal: foot, a native Wayland terminal (VTE needs X11 + GTK3, which
+# this image doesn't have). Verified against buildroot 2025.02.18
+# package/foot/Config.in: needs a glibc/musl toolchain with shared libs
+# and selects fcft, fontconfig, freetype, libxkbcommon, pixman, tllist,
+# wayland and wayland-protocols - all Wayland-only, no X11. Its help text
+# says it needs a UTF-8 locale, hence BR2_GENERATE_LOCALE (S99protea
+# exports LANG=en_US.UTF-8 for the session).
+append_config "BR2_PACKAGE_FOOT" "y"
+append_config "BR2_GENERATE_LOCALE" "\"en_US.UTF-8\""
+# Browser: cog on WPE WebKit - the WebKit port built for Wayland/EGL
+# without X11 or GTK3 (WebKitGTK and NetSurf's GTK frontend both need
+# X11 here; NetSurf's other frontend is SDL 1.2 framebuffer). Verified
+# against 2025.02.18: wpewebkit 2.50.5 needs C++, wchar, NPTL, gcc >= 11
+# and Mesa's GLES + EGL (both already enabled above); cog 0.18.4 needs
+# wpewebkit + dbus. COG_PLATFORM_FDO is cog's Wayland platform; cog
+# exposes com.igalia.Cog on the session bus, which cogctl (and the
+# shell's Browser page) uses for open/back/forward/reload/quit.
+# LIBSOUP3_SSL pulls in glib-networking + gnutls for HTTPS, and
+# CA_CERTIFICATES provides the trust store it checks against.
+append_config "BR2_PACKAGE_WPEWEBKIT" "y"
+append_config "BR2_PACKAGE_COG" "y"
+append_config "BR2_PACKAGE_COG_PLATFORM_FDO" "y"
+append_config "BR2_PACKAGE_COG_PROGRAMS_HOME_URI" "\"file:///usr/share/protea/browser-home.html\""
+append_config "BR2_PACKAGE_LIBSOUP3_SSL" "y"
+append_config "BR2_PACKAGE_CA_CERTIFICATES" "y"
+# WebKit is by far the longest compile in the image. ccache (restored
+# and saved by the CI workflow) keeps rebuilds after the first one fast.
+append_config "BR2_CCACHE" "y"
+append_config "BR2_CCACHE_DIR" "\"${ROOT}/.ccache\""
+append_config "BR2_CCACHE_INITIAL_SETUP" "\"--max-size=6G\""
 append_config "BR2_TARGET_ROOTFS_ISO9660" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_GRUB2" "y"
 append_config "BR2_TARGET_ROOTFS_ISO9660_INITRD" "y"
-# GTK4 + Weston + Mesa push the rootfs well past the 60M default; use 512M
-append_config "BR2_TARGET_ROOTFS_EXT2_SIZE" "\"512M\""
+# GTK4 + Weston + Mesa pushed the rootfs past the 60M default (512M was
+# enough); WPE WebKit + ICU add roughly another 200M, so leave headroom.
+append_config "BR2_TARGET_ROOTFS_EXT2_SIZE" "\"1200M\""
 append_config "BR2_TARGET_GRUB2" "y"
 append_config "BR2_TARGET_GRUB2_I386_PC" "y"
 append_config "BR2_TARGET_GRUB2_BOOT_PARTITION" "\"cd\""

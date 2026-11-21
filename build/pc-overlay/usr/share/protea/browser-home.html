@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protea Browser</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #17120f;
+    color: #f4e9c1;
+    font-family: "DejaVu Sans", sans-serif;
+  }
+  main { max-width: 640px; padding: 32px; }
+  h1 { font-weight: 600; margin: 0 0 8px; }
+  p { color: #c9bda0; line-height: 1.5; }
+  form { display: flex; gap: 8px; margin: 24px 0; }
+  input {
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #5a4a3a;
+    background: #241c17;
+    color: inherit;
+    font-size: 16px;
+  }
+  button {
+    padding: 10px 16px;
+    border-radius: 8px;
+    border: 0;
+    background: #c9733a;
+    color: #17120f;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  ul { padding-left: 18px; color: #c9bda0; }
+  a { color: #f0a868; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Protea Browser</h1>
+  <p>Powered by WPE WebKit. Search below, or use the address bar on the Browser page of the desktop.</p>
+  <form action="https://duckduckgo.com/" method="get">
+    <input name="q" placeholder="Search the web" autofocus>
+    <button type="submit">Search</button>
+  </form>
+  <ul>
+    <li>Super+Tab switches between this window and the Protea desktop.</li>
+    <li>Back, Forward, Reload and Close are on the desktop's Browser page.</li>
+    <li>Needs a wired network connection (Wi-Fi is not supported yet).</li>
+  </ul>
+</main>
+</body>
+</html>

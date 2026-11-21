@@ -64,6 +64,23 @@ class BootLog:
                 return
         raise TimeoutError(f"Timed out waiting for {marker}")
 
+    def wait_for_result(self, prefix, timeout):
+        """Waits for <prefix>_OK; fails at once on <prefix>_FAILED."""
+        ok, failed = f"{prefix}_OK", f"{prefix}_FAILED"
+        for line in self.history:
+            if failed in line:
+                raise RuntimeError(line.strip())
+            if ok in line:
+                return
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            line = self.next_line(min(0.25, deadline - time.monotonic()))
+            if failed in line:
+                raise RuntimeError(line.strip())
+            if ok in line:
+                return
+        raise TimeoutError(f"Timed out waiting for {ok}")
+
     def wait_for_count(self, marker, count, timeout):
         deadline = time.monotonic() + timeout
         found = sum(marker in line for line in self.history)
@@ -92,7 +109,7 @@ def main():
     command = [
         args.qemu,
         "-m",
-        "1024",
+        "2048",
         "-smp",
         "2",
     ]
@@ -133,6 +150,13 @@ def main():
         log.wait_for("PROTEA_DESKTOP_TEST_SIGN_IN_ACTIVATING", 5)
         log.wait_for("PROTEA_DESKTOP_SIGNED_IN", 5)
         log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", 2, 10)
+        # The shell starts the real terminal (foot) and browser (cog / WPE
+        # WebKit) in test mode and reports whether each stays running.
+        log.wait_for_result("PROTEA_TERMINAL", 60)
+        log.wait_for_result("PROTEA_BROWSER", 60)
+        # ...and that the desktop itself is still alive afterwards.
+        seen = sum("PROTEA_DESKTOP_HEARTBEAT" in line for line in log.history)
+        log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", seen + 1, 10)
 
         if process.poll() is not None:
             raise RuntimeError(f"QEMU exited after sign-in ({process.returncode})")

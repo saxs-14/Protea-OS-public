@@ -166,7 +166,13 @@ case "$1" in
           PROTEA_SHELL_CMD="env WAYLAND_DEBUG=1 $PROTEA_SHELL_CMD"
           PROTEA_SHELL_DEBUG_PIPE="2>&1 | awk '!/^\[ *[0-9]+\.[0-9]+\]/ || /error\(/ { print; fflush() }'"
         fi
-        su -s /bin/sh protea -c "HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 $PROTEA_SHELL_CMD $PROTEA_SHELL_DEBUG_PIPE" &
+        # UTF-8 locale for the session (foot requires one); generated at
+        # build time by BR2_GENERATE_LOCALE.
+        PROTEA_LANG=C
+        if [ -e /usr/lib/locale/locale-archive ]; then
+          PROTEA_LANG=en_US.UTF-8
+        fi
+        su -s /bin/sh protea -c "LANG='$PROTEA_LANG' HOME='$PROTEA_HOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' PROTEA_STATE_FILE='$PROTEA_STATE_FILE' PROTEA_QEMU_TEST='$PROTEA_QEMU_TEST' GDK_BACKEND=wayland GDK_SCALE=1 $PROTEA_SHELL_CMD $PROTEA_SHELL_DEBUG_PIPE" &
         echo "PROTEA_GRAPHICS_OK (wayland display: $WAYLAND_DISPLAY)"
         # weston.log was previously only dumped when the socket-wait loop
         # timed out, so in every run where protea-desktop actually crashes
@@ -339,6 +345,18 @@ Comment=Basic rich-text document editor for Protea OS
 Exec=protea-desktop --app documents
 Icon=accessories-text-editor
 Categories=Office;WordProcessor;
+Terminal=false
+EOF
+
+cat > "${APPS_DIR}/protea-browser.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Browser
+GenericName=Web Browser
+Comment=Browse the web with WebKit on Protea OS
+Exec=protea-desktop --app browser
+Icon=web-browser
+Categories=Network;WebBrowser;
 Terminal=false
 EOF
 
