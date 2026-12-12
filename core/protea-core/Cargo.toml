@@ -3,7 +3,8 @@ name = "protea-core"
 version = "0.1.0"
 edition = "2021"
 description = "Shared local-first system contracts for Protea OS"
-license = "TBD"
+license-file = "../../LICENSE"
+publish = false
 
 [lib]
 path = "src/lib.rs"

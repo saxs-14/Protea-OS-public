@@ -2,7 +2,8 @@
 name = "protea-core-cli"
 version = "0.1.0"
 edition = "2021"
-license = "TBD"
+license-file = "../../LICENSE"
+publish = false
 
 [[bin]]
 name = "protea-core"

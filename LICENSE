@@ -1,0 +1,25 @@
+Protea OS
+Copyright (c) 2026 Phathutshedzo Mamagau (saxs-14). All rights reserved.
+
+This software and its source code, documentation, designs and original
+artwork (together, "the Software") are proprietary and confidential.
+
+No licence is granted. Without the prior written permission of the copyright
+holder, you may not use, copy, modify, merge, publish, distribute, sublicense,
+sell, reverse engineer, or create derivative works of the Software, in whole
+or in part, by any means.
+
+Third-party material
+--------------------
+This notice covers only material authored for Protea OS. Third-party
+material keeps its own licence, including:
+
+- Wallpaper photographs under assets/wallpapers/, credited and licensed as
+  listed in assets/wallpapers/CREDITS.md.
+- Open-source components built into the Protea OS PC image (for example the
+  Linux kernel, BusyBox, GTK, Weston and Mesa via Buildroot) and Rust crate
+  dependencies, each under its own licence.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
