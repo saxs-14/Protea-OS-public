@@ -89,6 +89,10 @@ pub(crate) fn build_spreadsheet_page(
         for col in 0..SPREADSHEET_COLS {
             let entry = gtk::Entry::new();
             entry.set_width_chars(8);
+            set_accessible_label(
+                &entry,
+                &format!("Cell {}{}", (b'A' + col as u8) as char, row + 1),
+            );
             grid.attach(&entry, (col + 1) as i32, (row + 1) as i32, 1, 1);
             row_cells.push(entry);
         }

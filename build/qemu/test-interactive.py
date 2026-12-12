@@ -212,12 +212,18 @@ def main():
     try:
         log = BootLog(process)
         log.wait_for("PROTEA_BOOT_OK", 60)
+        log.wait_for_result("PROTEA_FIREWALL", 5)
+        log.wait_for_result("PROTEA_BROKER", 5)
         log.wait_for("PROTEA_GRAPHICS_OK", 15)
         log.wait_for("PROTEA_DESKTOP_WINDOW_PRESENTED", 30)
         log.wait_for("PROTEA_DESKTOP_TEST_MODE", 10)
+        log.wait_for("PROTEA_DESKTOP_LOCK_MODE", 10)
         log.wait_for("PROTEA_DESKTOP_LOCK_READY", 10)
+        log.drain(1)
+        screenshot("0-lock-screen")
         log.wait_for("PROTEA_DESKTOP_TEST_SIGN_IN_ACTIVATING", 5)
-        log.wait_for("PROTEA_DESKTOP_SIGNED_IN", 5)
+        # Argon2id hashing of the test PIN; slow without KVM.
+        log.wait_for("PROTEA_DESKTOP_SIGNED_IN", 60)
         log.wait_for_count("PROTEA_DESKTOP_HEARTBEAT", 2, 10)
         log.drain(3)
         screenshot("1-desktop")
@@ -228,6 +234,8 @@ def main():
         screenshot("2-apps-starting")
         log.drain(6)
         screenshot("3-terminal-and-browser")
+        log.wait_for_result("PROTEA_DESKTOP_PIN_CHECK", 60)
+        log.wait_for_result("PROTEA_DESKTOP_BROKER", 30)
         log.wait_for_result("PROTEA_TERMINAL", 60)
         log.wait_for_result("PROTEA_BROWSER", 60)
         # ...and that the desktop itself is still alive afterwards.

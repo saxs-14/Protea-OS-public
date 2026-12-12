@@ -49,6 +49,16 @@ pub(crate) fn build_calculator_page(back_label: &str, on_back: impl Fn() + 'stat
 
     for (label, col, row) in buttons {
         let button = Button::with_label(label);
+        let spoken = match label {
+            "/" => "Divide",
+            "*" => "Multiply",
+            "-" => "Minus",
+            "+" => "Plus",
+            "=" => "Equals",
+            "C" => "Clear",
+            digit => digit,
+        };
+        set_accessible_label(&button, spoken);
         button.set_hexpand(true);
         button.set_vexpand(true);
         let state = state.clone();

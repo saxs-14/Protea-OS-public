@@ -7,5 +7,7 @@ publish = false
 
 [dependencies]
 protea-core = { path = "../../core/protea-core" }
+protea-auth = { path = "../../core/protea-auth" }
+protea-broker = { path = "../../core/protea-broker" }
 gtk = { package = "gtk4", version = "0.9" }
 gstreamer = "0.23"

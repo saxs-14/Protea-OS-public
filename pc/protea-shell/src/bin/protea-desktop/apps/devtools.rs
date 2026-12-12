@@ -66,6 +66,7 @@ pub(crate) fn build_devtools_page(
 
     let command_row = Box::new(Orientation::Horizontal, 8);
     let command_entry = gtk::Entry::new();
+    set_accessible_label(&command_entry, "Command");
     command_entry.set_placeholder_text(Some("Shell command, e.g. ls -la ~"));
     command_entry.set_hexpand(true);
     let run_button = Button::with_label("Run");
@@ -85,6 +86,7 @@ pub(crate) fn build_devtools_page(
     root.append(&notify_test);
 
     let output_view = gtk::TextView::new();
+    set_accessible_label(&output_view, "Command output");
     output_view.set_editable(false);
     output_view.set_wrap_mode(gtk::WrapMode::WordChar);
     output_view.set_monospace(true);

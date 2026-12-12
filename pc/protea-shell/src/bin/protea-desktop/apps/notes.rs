@@ -29,6 +29,7 @@ pub(crate) fn build_notes_page(
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_vexpand(true);
     let text_view = gtk::TextView::new();
+    set_accessible_label(&text_view, "Note text");
     text_view.set_wrap_mode(gtk::WrapMode::WordChar);
     let existing = std::fs::read_to_string(&path).unwrap_or_default();
     text_view.buffer().set_text(&existing);

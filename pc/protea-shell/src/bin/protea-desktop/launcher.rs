@@ -50,6 +50,7 @@ pub(crate) fn open_app_launcher(
     root.append(&title);
 
     let search = SearchEntry::new();
+    set_accessible_label(&search, "Search apps");
     search.set_placeholder_text(Some("Search applications"));
     root.append(&search);
 

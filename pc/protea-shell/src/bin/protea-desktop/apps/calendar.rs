@@ -193,6 +193,7 @@ pub(crate) fn build_calendar_page(back_label: &str, on_back: impl Fn() + 'static
 
     let entry_row = Box::new(Orientation::Horizontal, 8);
     let event_entry = gtk::Entry::new();
+    set_accessible_label(&event_entry, "Event description");
     event_entry.set_placeholder_text(Some("New event for the selected date"));
     event_entry.set_hexpand(true);
     let add_button = Button::with_label("Add");

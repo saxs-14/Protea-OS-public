@@ -175,55 +175,6 @@ pub(crate) fn build_splash_page() -> (Box, glib::SourceId) {
     (page, ring_timer)
 }
 
-pub(crate) fn build_lock_page(state: &ProteaState) -> (Box, Button) {
-    let page = Box::new(Orientation::Vertical, 0);
-    page.add_css_class("protea-lockscreen");
-    page.set_hexpand(true);
-    page.set_vexpand(true);
-
-    let centered = Box::new(Orientation::Vertical, 14);
-    centered.set_halign(gtk::Align::Center);
-    centered.set_valign(gtk::Align::Center);
-    centered.set_hexpand(true);
-    centered.set_vexpand(true);
-
-    let display_name = state
-        .identity
-        .as_ref()
-        .map(|i| i.display_name.clone())
-        .unwrap_or_else(|| "Protea User".to_string());
-    let initial = display_name
-        .chars()
-        .next()
-        .unwrap_or('P')
-        .to_uppercase()
-        .to_string();
-
-    let avatar = Label::new(Some(&initial));
-    avatar.add_css_class("protea-avatar");
-    avatar.set_size_request(96, 96);
-    avatar.set_halign(gtk::Align::Center);
-
-    let name_label = Label::new(Some(&display_name));
-    name_label.add_css_class("protea-lock-name");
-
-    let subtext = Label::new(Some("Local account  •  no password required"));
-    subtext.add_css_class("dim-label");
-
-    let sign_in_button = Button::with_label("Sign In");
-    sign_in_button.add_css_class("suggested-action");
-    sign_in_button.set_halign(gtk::Align::Center);
-    sign_in_button.set_margin_top(10);
-
-    centered.append(&avatar);
-    centered.append(&name_label);
-    centered.append(&subtext);
-    centered.append(&sign_in_button);
-    page.append(&centered);
-
-    (page, sign_in_button)
-}
-
 pub(crate) fn build_desktop_page(
     app_stack: &Stack,
     state: &ProteaState,
@@ -256,7 +207,7 @@ pub(crate) fn build_desktop_page(
         if state.device.has_battery { "yes" } else { "no" }, state.mode
     )));
 
-    let start = Button::with_label("Start");
+    let start = Button::with_label(&tr("Start"));
     start.add_css_class("suggested-action");
 
     let desktop_mode = ToggleButton::with_label("Desktop");
@@ -340,9 +291,9 @@ pub(crate) fn build_desktop_page(
     content.append(&start);
 
     let system = Box::new(Orientation::Horizontal, 8);
-    let settings_button = Button::with_label("Settings");
-    let reboot_button = Button::with_label("Restart");
-    let shutdown_button = Button::with_label("Shut down");
+    let settings_button = Button::with_label(&tr("Settings"));
+    let reboot_button = Button::with_label(&tr("Restart"));
+    let shutdown_button = Button::with_label(&tr("Shut down"));
     system.append(&settings_button);
     system.append(&reboot_button);
     system.append(&shutdown_button);
@@ -790,6 +741,29 @@ pub(crate) fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::O
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&page));
     overlay.add_overlay(&toast_revealer);
+
+    // Keyboard access to the launcher from anywhere on the desktop:
+    // Ctrl+Esc (as on Windows) or Alt+F1 (as on GNOME). The Super key is
+    // left to the compositor.
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_scope(gtk::ShortcutScope::Global);
+    let open_launcher = {
+        let start = desktop_start_button.clone();
+        gtk::CallbackAction::new(move |_, _| {
+            start.emit_clicked();
+            glib::Propagation::Stop
+        })
+    };
+    for accelerator in ["<Control>Escape", "<Alt>F1"] {
+        shortcuts.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(accelerator),
+            Some(open_launcher.clone()),
+        ));
+    }
+    overlay.add_controller(shortcuts);
+    set_accessible_label(&desktop_start_button, "Start: open apps (Ctrl+Esc)");
+    desktop_start_button.set_tooltip_text(Some("Open apps (Ctrl+Esc or Alt+F1)"));
+
     overlay
 }
 
@@ -881,4 +855,10 @@ pub(crate) fn current_datetime_string() -> String {
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .map(|text| format!("{} UTC", text.trim()))
         .unwrap_or_else(|| "Time unavailable".to_string())
+}
+
+/// Gives a widget the name a screen reader announces. Needed for text
+/// fields and symbol-only buttons, which have no visible text label.
+pub(crate) fn set_accessible_label(widget: &impl IsA<gtk::Accessible>, label: &str) {
+    widget.update_property(&[gtk::accessible::Property::Label(label)]);
 }

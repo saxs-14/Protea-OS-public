@@ -25,3 +25,5 @@ jobs:
         run: cargo check --workspace
       - working-directory: pc
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - working-directory: pc
+        run: cargo test --workspace

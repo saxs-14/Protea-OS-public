@@ -36,6 +36,7 @@ pub(crate) fn build_settings_page(
     let name_label = Label::new(Some("Display name"));
     name_label.set_width_chars(12);
     let name_entry = gtk::Entry::new();
+    set_accessible_label(&name_entry, "Display name");
     name_entry.set_hexpand(true);
     name_entry.set_text(
         state
@@ -52,6 +53,7 @@ pub(crate) fn build_settings_page(
     let theme_label = Label::new(Some("Theme"));
     theme_label.set_width_chars(12);
     let theme_entry = gtk::Entry::new();
+    set_accessible_label(&theme_entry, "Theme");
     theme_entry.set_hexpand(true);
     theme_entry.set_text(state.settings.get("theme").unwrap_or("coral"));
     theme_row.append(&theme_label);
@@ -86,6 +88,47 @@ pub(crate) fn build_settings_page(
     wallpaper_row.append(&wallpaper_label);
     wallpaper_row.append(&wallpaper_dropdown);
     root.append(&wallpaper_row);
+
+    // Language: saved straight away to ~/.config/protea/language and used
+    // from the next sign-in (all text is built when the shell starts).
+    let language_row = Box::new(Orientation::Horizontal, 10);
+    let language_label = Label::new(Some(&tr("Language")));
+    language_label.set_width_chars(12);
+    let language_names: Vec<&str> = LANGUAGES.iter().map(|(_, name, _)| *name).collect();
+    let language_dropdown = gtk::DropDown::from_strings(&language_names);
+    language_dropdown.set_hexpand(true);
+    set_accessible_label(&language_dropdown, &tr("Language"));
+    let current_language = current_language();
+    language_dropdown.set_selected(
+        LANGUAGES
+            .iter()
+            .position(|(code, _, _)| *code == current_language)
+            .unwrap_or(0) as u32,
+    );
+    {
+        let show_toast = show_toast.clone();
+        language_dropdown.connect_selected_notify(move |dropdown| {
+            let Some((code, _, _)) = LANGUAGES.get(dropdown.selected() as usize) else {
+                return;
+            };
+            match save_language(code) {
+                Ok(()) => show_toast(&tr(
+                    "Saved. The new language applies from your next sign-in.",
+                )),
+                Err(error) => show_toast(&format!("Could not save the language: {error}")),
+            }
+        });
+    }
+    language_row.append(&language_label);
+    language_row.append(&language_dropdown);
+    root.append(&language_row);
+    let language_note = Label::new(Some(
+        "Tshivenḓa and isiZulu are draft translations awaiting review by fluent speakers.",
+    ));
+    language_note.add_css_class("dim-label");
+    language_note.set_wrap(true);
+    language_note.set_xalign(0.0);
+    root.append(&language_note);
 
     let info = Label::new(Some(&format!(
         "{} local settings. Changes are written to the local Protea state file.",

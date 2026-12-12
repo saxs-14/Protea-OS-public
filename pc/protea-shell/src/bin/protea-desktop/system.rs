@@ -111,12 +111,11 @@ pub(crate) fn detect_network_status() -> String {
 }
 
 pub(crate) fn request_power_action(action: &str) {
-    let command = if action == "reboot" {
-        "reboot"
+    let request = if action == "reboot" {
+        protea_broker::Request::Reboot
     } else {
-        "poweroff"
-    }
-    .to_string();
+        protea_broker::Request::PowerOff
+    };
     let action_name = if action == "reboot" {
         "restart"
     } else {
@@ -137,16 +136,19 @@ pub(crate) fn request_power_action(action: &str) {
             return;
         }
 
-        let status = std::process::Command::new("loginctl")
-            .arg(&command)
-            .status();
-
-        if !matches!(status, Ok(status) if status.success()) {
-            match std::process::Command::new(&command).status() {
-                Ok(status) if status.success() => {}
-                Ok(status) => eprintln!("Protea: {} exited with {}", command, status),
-                Err(error) => eprintln!("Protea: could not execute {}: {}", command, error),
-            }
+        // The session runs unprivileged; only the root broker may restart
+        // or shut down the PC.
+        if let Err(error) =
+            protea_broker::send(std::path::Path::new(protea_broker::SOCKET_PATH), request)
+        {
+            eprintln!("Protea: could not {action_name}: {error}");
+            let failed = gtk::MessageDialog::builder()
+                .text(format!("Could not {action_name}"))
+                .secondary_text(error.as_str())
+                .buttons(gtk::ButtonsType::Close)
+                .build();
+            failed.connect_response(|dialog, _| dialog.close());
+            failed.present();
         }
     });
 
@@ -161,18 +163,19 @@ pub(crate) fn request_power_action(action: &str) {
 pub(crate) fn apply_mode_policy(mode: ProteaMode) {
     let policy = ModePolicy::for_mode(mode);
     let profile = if policy.prefer_performance {
-        "performance"
+        protea_broker::PowerProfile::Performance
     } else if policy.prefer_battery {
-        "power-saver"
+        protea_broker::PowerProfile::PowerSaver
     } else {
-        "balanced"
+        protea_broker::PowerProfile::Balanced
     };
 
-    let result = std::process::Command::new("powerprofilesctl")
-        .args(["set", profile])
-        .status();
-
-    if result.is_err() {
-        eprintln!("Protea: powerprofilesctl unavailable; keeping existing system power profile");
+    // Through the root broker: the session itself has no right to change
+    // system power settings. Off the image (no broker) this is a no-op.
+    let request = protea_broker::Request::PowerProfile(profile);
+    if let Err(error) =
+        protea_broker::send(std::path::Path::new(protea_broker::SOCKET_PATH), request)
+    {
+        eprintln!("Protea: keeping the current power profile: {error}");
     }
 }
