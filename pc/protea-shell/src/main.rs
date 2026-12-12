@@ -7,22 +7,32 @@ use std::io::{self, Write};
 fn main() {
     let store = StateStore::new(state_path());
 
-    let mut state = match store.load() {
-        Ok(state) => state,
-        Err(_) => {
-            let mut state = ProteaState::new(DeviceProfile::new(
-                DeviceClass::Pc,
-                HardwareTier::Minimum,
-                detect_memory_mb(),
-                detect_storage_mb(),
-                true,
-                true,
-            ));
-            state.set_identity(ProteaIdentity::new("local-0001", "Protea User"));
-            state.settings.set("theme", "coral");
-            state.permissions.grant(Permission::DeviceInformation);
-            let _ = store.save(&state);
+    let initial = || {
+        let mut state = ProteaState::new(DeviceProfile::new(
+            DeviceClass::Pc,
+            HardwareTier::Minimum,
+            detect_memory_mb(),
+            detect_storage_mb(),
+            true,
+            true,
+        ));
+        state.set_identity(ProteaIdentity::new("local-0001", "Protea User"));
+        state.settings.set("theme", "coral");
+        state.permissions.grant(Permission::DeviceInformation);
+        state
+    };
+    let mut state = match store.load_or_init(initial) {
+        Ok((state, protea_core::LoadOutcome::Recovered(backup))) => {
+            eprintln!(
+                "saved state was unreadable; kept it as {} and started fresh",
+                backup.display()
+            );
             state
+        }
+        Ok((state, _)) => state,
+        Err(e) => {
+            eprintln!("cannot open state at {}: {e:?}", store.path().display());
+            initial()
         }
     };
 

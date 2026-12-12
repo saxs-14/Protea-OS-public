@@ -1,5 +1,7 @@
 # Protea OS engineering status
 
+> **Historical snapshot (2026-11-03).** Superseded — see [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) for current status.
+
 Date: 2026-11-03
 
 ## Executive summary

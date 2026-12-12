@@ -1,6 +1,6 @@
 use protea_core::{
-    DeviceClass, DeviceProfile, HardwareTier, Permission, ProteaIdentity, ProteaMode, ProteaState,
-    StateStore,
+    DeviceClass, DeviceProfile, HardwareTier, LoadOutcome, Permission, ProteaIdentity, ProteaMode,
+    ProteaState, StateStore,
 };
 use std::env;
 use std::path::PathBuf;
@@ -33,14 +33,21 @@ fn new_state() -> ProteaState {
 }
 
 fn load_or_create(store: &StateStore) -> ProteaState {
-    match store.load() {
-        Ok(state) => state,
-        Err(_) => {
-            let state = new_state();
-            store
-                .save(&state)
-                .expect("unable to save initial Protea state");
+    match store.load_or_init(new_state) {
+        Ok((state, LoadOutcome::Recovered(backup))) => {
+            eprintln!(
+                "warning: saved state could not be read; kept it as {} and started fresh",
+                backup.display()
+            );
             state
+        }
+        Ok((state, _)) => state,
+        Err(e) => {
+            eprintln!(
+                "error: cannot open Protea state at {}: {e:?}",
+                store.path().display()
+            );
+            std::process::exit(1);
         }
     }
 }

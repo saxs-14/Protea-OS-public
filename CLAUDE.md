@@ -14,8 +14,12 @@ Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli; `
 - PC image: `./build/build-pc.sh` then `./build/validate-pc-image.sh` (Linux only, long)
 
 ## CI (`.github/workflows/`)
-core.yml (fmt, test, clippy, CLI smoke) · pc.yml (fmt, check) · phone.yml (assembleDebug) · pc-image.yml (Buildroot image + QEMU boot expecting `PROTEA_BOOT_OK`, 120 min).
-Note: CI runs `cargo fmt --all` without `--check`, so formatting drift is not caught — run fmt locally.
+core.yml (fmt --check, test, clippy, CLI smoke) · pc.yml (fmt --check, check, clippy) · phone.yml (assembleDebug) · pc-image.yml (Buildroot image + QEMU boot expecting `PROTEA_BOOT_OK`).
+CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all` before committing.
+
+## Status and licence
+- `docs/IMPLEMENTATION-STATUS.md` is the single source of truth for status; update it with each feature.
+- Proprietary, all rights reserved (`LICENSE`). Do not add open-source licence headers.
 
 ## Local environment
 Rust is not installed on the Windows dev PC; rely on CI or install rustup. PC image/GTK builds need Linux.

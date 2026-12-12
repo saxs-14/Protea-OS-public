@@ -2,13 +2,18 @@
 
 This roadmap describes the path from an empty repository to a real operating system. It is intentionally staged so the project can be developed with free tools and limited hardware.
 
+Checkboxes here track scope; [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) holds the detailed, current status and evidence.
+
 ## Phase 0 — Repository foundation
 
 - [x] Establish repository structure and engineering principles
 - [x] Define shared architecture
 - [ ] Add approved production logo assets
-- [ ] Add project-wide license
-- [ ] Establish CI
+- [x] Add project-wide license (proprietary, all rights reserved — see `LICENSE`)
+- [x] Establish CI (core, PC shell, phone, PC image; formatting and Clippy enforced on core and PC shell)
+- [x] Versioned state format with migration (v2 reads v1 files; unknown modes fall back to Desktop)
+- [ ] Split the PC shell into modules
+- [ ] Runnable test scripts in `tests/`
 - [ ] Establish issue/milestone tracking
 
 ## Phase 1 — Shared core
@@ -36,20 +41,22 @@ This roadmap describes the path from an empty repository to a real operating sys
 
 ## Phase 3 — Real operating modes
 
+The shell has four modes: Desktop (default), Office, Gaming and Dev. Each maps to a `ModePolicy` in the core.
+
 ### Gaming
 
-- [ ] Mode state
-- [ ] Notification policy
-- [ ] Background-work policy
-- [ ] Performance profile integration where supported
+- [x] Mode state
+- [x] Notification policy (routine confirmations suppressed; only critical notifications pop up)
+- [x] Background-work policy (taskbar clock throttled to 30 s)
+- [x] Performance profile integration where supported (best effort via `powerprofilesctl`)
 - [ ] Safe rollback when a performance change fails
 
 ### Office
 
-- [ ] Mode state
-- [ ] Quiet/battery policy
-- [ ] Productivity shortcuts
-- [ ] Notification policy
+- [x] Mode state
+- [x] Quiet/battery policy
+- [x] Productivity shortcuts (Documents and Spreadsheet on the desktop)
+- [x] Notification policy
 
 Mode changes must remain safe and reversible.
 

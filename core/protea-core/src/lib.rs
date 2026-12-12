@@ -3,7 +3,7 @@
 //! Standard-library-only contracts for the first local-first implementation.
 
 mod persistence;
-pub use persistence::{StateStore, StateStoreError};
+pub use persistence::{LoadOutcome, StateStore, StateStoreError};
 
 pub mod formula;
 pub mod holidays;

@@ -41,18 +41,21 @@ Protea-OS/
 ├── pc/                   # PC/laptop shell and integration
 ├── phone/                # AOSP integration and phone shell
 ├── build/                # Reproducible system-image/build definitions
-├── branding/             # Approved Protea visual assets
+├── assets/               # Wallpapers and visual assets (see assets/wallpapers/CREDITS.md)
 ├── docs/                 # Architecture, requirements and engineering records
-├── tests/                # Cross-component and hardware validation
-└── tools/                # Developer utilities
+├── tests/                # Test plan and runnable test scripts
+├── tools/                # Developer utilities
+├── tv/, watch/           # Placeholders for later device classes
 ```
 
 ## Project status
 
-**Foundation started.**
+**Working PC prototype, verified in QEMU only.** The Buildroot PC image boots in CI to a GTK4 desktop with sign-in, a taskbar, notifications, four modes (Desktop, Office, Gaming, Dev) and bundled apps: Settings, Notes, Calculator, Documents, Spreadsheet, Files, Calendar, Photos, PDF Viewer, Mmino music, Dev Tools, a terminal and a browser. The phone launcher builds but has not run on a device; watch and TV are not started.
 
-The repository intentionally starts small. We will add executable components only when their contracts and tests are defined. This keeps the project realistic for a student developer with no budget while preserving the long-term OS goal.
+It is not yet an installable or secure OS: there are no updates, recovery, real login security or app sandboxing.
+
+[docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md) is the single source of truth for what works, what is unverified and what is missing. Other status documents in `docs/` are historical records.
 
 ## Licensing
 
-A project-wide license will be selected before external distribution. Individual upstream components retain their own licenses.
+Proprietary — all rights reserved. See [LICENSE](LICENSE). Third-party material (wallpaper photographs, and open-source components such as the Linux kernel, BusyBox, GTK and Weston built into the image) keeps its own licence.

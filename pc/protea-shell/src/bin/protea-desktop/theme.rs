@@ -1,0 +1,104 @@
+use super::*;
+
+pub(crate) const WALLPAPER_DIR: &str = "/usr/share/protea/wallpapers";
+
+/// Bundled wallpapers (licensed South African heritage photography plus
+/// Protea branding art - see assets/wallpapers/CREDITS.md), sorted for a
+/// stable, predictable order wherever they're listed (here and in the
+/// Settings wallpaper picker). Empty when the directory is absent, e.g.
+/// running the shell outside the built Protea image during development.
+pub(crate) fn list_wallpapers() -> Vec<std::path::PathBuf> {
+    let mut entries: Vec<_> = std::fs::read_dir(WALLPAPER_DIR)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("jpg") | Some("jpeg") | Some("png")
+            )
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
+/// Picks the wallpaper to show: the user's saved choice from Settings if
+/// one is set (an empty "wallpaper" setting means "no preference"), else
+/// falls back to the current time as a cheap, dependency-free source of
+/// variety. Returns None when there are no bundled wallpapers at all.
+pub(crate) fn select_wallpaper() -> Option<std::path::PathBuf> {
+    // Confirmed by direct test: the crash still happens identically with
+    // this returning None unconditionally (see git history for the
+    // temporary diagnostic that proved it) - and separately, the CI boot
+    // test never clicks "Sign In" so it never even reaches the desktop
+    // page this CSS applies to. Wallpaper loading was never the cause;
+    // restored to real behaviour.
+    let entries = list_wallpapers();
+    if entries.is_empty() {
+        return None;
+    }
+
+    if let Ok(state) = StateStore::new(state_path()).load() {
+        if let Some(chosen) = state.settings.get("wallpaper") {
+            if !chosen.is_empty() {
+                if let Some(path) = entries
+                    .iter()
+                    .find(|path| path.file_name().and_then(|name| name.to_str()) == Some(chosen))
+                {
+                    return Some(path.clone());
+                }
+            }
+        }
+    }
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let index = (nanos as usize) % entries.len();
+    Some(entries[index].clone())
+}
+
+pub(crate) fn apply_css() {
+    let provider = gtk::CssProvider::new();
+    let background = match select_wallpaper() {
+        Some(path) => format!(
+            // "contain" rather than "cover": one bundled wallpaper
+            // (richtersveld.jpg) has an extreme ~7:1 banner aspect ratio.
+            // "cover" would need to scale that up enormously to fill a
+            // normal screen height, which is a strong candidate for the
+            // "too big" Cairo surface crash that started appearing the
+            // moment wallpapers and JPEG decoding both actually started
+            // working for the first time. "contain" never scales up
+            // anywhere near as aggressively regardless of source aspect
+            // ratio, at the cost of occasional letterboxing.
+            "window {{ background-image: url(\"{}\"); background-size: contain; background-position: center; background-repeat: no-repeat; }}",
+            path.display()
+        ),
+        None => "window { background: #17120f; }".to_string(),
+    };
+    provider.load_from_data(&format!(
+        "{background}
+        .title-1 {{ font-weight: 800; font-size: 34px; }}
+        .protea-logo {{ font-weight: 900; font-size: 56px; letter-spacing: 4px; color: #f4e9c1; }}
+        .protea-splash {{ background-color: #17120f; }}
+        .protea-notification {{ padding: 8px; border-radius: 8px; background-color: rgba(255,255,255,0.06); }}
+        .protea-toast {{ background-color: rgba(23,18,15,0.92); color: #f4e9c1; padding: 10px 18px; border-radius: 10px; font-weight: 600; }}
+        .protea-lockscreen {{ background-color: rgba(0,0,0,0.45); }}
+        .protea-lock-name {{ font-weight: 700; font-size: 22px; }}
+        .protea-avatar {{ background-color: #c0453a; border-radius: 48px; color: white; font-weight: 700; font-size: 34px; }}
+        .protea-welcome {{ font-size: 15px; font-style: italic; color: #f4e9c1; }}
+        .protea-taskbar {{ background-color: rgba(23,18,15,0.78); }}
+        "
+    ));
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
