@@ -17,7 +17,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - working-directory: pc
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - working-directory: pc
         run: cargo check --workspace
+      - working-directory: pc
+        run: cargo clippy --workspace --all-targets -- -D warnings
