@@ -40,6 +40,21 @@ jobs:
           echo "Disk usage after cleanup:"
           df -h /
 
+      # On 2026-12-12 the runner was shut down twice in the middle of the
+      # WPE WebKit compile (disk was only 42% used), the usual sign of the
+      # runner being starved of memory. Extra swap keeps it alive through
+      # the heaviest C++ files.
+      - name: Add swap space
+        run: |
+          free -h
+          nproc
+          sudo swapoff -a || true
+          sudo fallocate -l 12G /protea-swapfile
+          sudo chmod 600 /protea-swapfile
+          sudo mkswap /protea-swapfile
+          sudo swapon /protea-swapfile
+          free -h
+
       # Buildroot source downloads. Restored and saved as separate steps so
       # they are kept even when the build fails (actions/cache only saves on
       # success, so after the old caches expired every run started cold).
@@ -67,14 +82,17 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # A cold build (no compiler cache: WebKit from scratch) takes 3-4 h,
-      # and on 2026-12-12 the runner died after 3 h 52 min with no log and
-      # nothing saved. So the first pass stops itself at 200 minutes, both
-      # caches are saved, and a second pass resumes the same build
-      # (Buildroot skips finished packages). The next run then starts warm.
+      # A cold build (no compiler cache: WebKit from scratch) takes 4-5 h.
+      # On 2026-12-12 the runner died twice (after 3 h 52 min, then after
+      # 2 h 50 min) with nothing saved. So the first pass stops itself at
+      # 125 minutes, both caches are saved while the runner is healthy,
+      # and a second pass resumes the same build (Buildroot skips finished
+      # packages). Even if the second pass dies, the next run starts warm.
       - name: Build Buildroot PC image
         id: build_first_pass
-        timeout-minutes: 200
+        timeout-minutes: 140
+        env:
+          PROTEA_BUILD_TIME_LIMIT: 125m
         continue-on-error: true
         run: |
           chmod +x build/fetch-buildroot.sh build/build-pc.sh build/prepare-pc-overlay.sh build/qemu/run-console.sh build/validate-pc-image.sh

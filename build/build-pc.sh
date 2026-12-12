@@ -230,6 +230,7 @@ df -h / "${BUILD_DIR}" 2>/dev/null || true
     sleep 90
     echo "=== disk snapshot $(date -u +%H:%M:%S) ==="
     df -h / 2>/dev/null
+    free -m 2>/dev/null
     du -sh "${BUILD_DIR}"/build "${BUILD_DIR}"/host "${BUILD_DIR}"/target \
       "${BUILD_DIR}"/images "${ROOT}/.cache" 2>/dev/null
   done
@@ -237,7 +238,16 @@ df -h / "${BUILD_DIR}" 2>/dev/null || true
 DISK_MONITOR_PID=$!
 trap 'kill "${DISK_MONITOR_PID}" 2>/dev/null || true' EXIT
 
-make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+# PROTEA_BUILD_TIME_LIMIT (e.g. 125m) stops the build cleanly after that
+# long. CI uses it so the compiler cache is saved while the runner is
+# still alive; timeout signals the whole process group (make, ninja and
+# compilers), and a later run with PROTEA_BUILD_RESUME=1 carries on.
+if [ -n "${PROTEA_BUILD_TIME_LIMIT:-}" ]; then
+  timeout -s INT -k 5m "${PROTEA_BUILD_TIME_LIMIT}" \
+    make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+else
+  make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+fi
 
 kill "${DISK_MONITOR_PID}" 2>/dev/null || true
 trap - EXIT
