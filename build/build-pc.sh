@@ -45,6 +45,9 @@ append_config "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE" "y"
 append_config "BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV" "y"
 append_config "BR2_PACKAGE_PROTEA_CORE_CLI" "y"
 append_config "BR2_PACKAGE_PROTEA_DESKTOP" "y"
+append_config "BR2_PACKAGE_PROTEA_BROKER" "y"
+# nft, the firewall tool (rules: build/pc-overlay/etc/nftables.conf).
+append_config "BR2_PACKAGE_NFTABLES" "y"
 append_config "BR2_PACKAGE_LIBGTK4" "y"
 append_config "BR2_PACKAGE_LIBGTK4_WAYLAND" "y"
 append_config "BR2_PACKAGE_WESTON" "y"
@@ -201,6 +204,11 @@ append_config "BR2_TARGET_GRUB2_BUILTIN_MODULES_PC" "\"boot linux iso9660 ext2 f
 append_config "BR2_TARGET_ROOTFS_ISO9660_BOOT_MENU" "\"${ROOT}/build/qemu/grub.cfg\""
 append_config "BR2_ROOTFS_OVERLAY" "\"${ROOT}/build/pc-overlay\""
 append_config "BR2_ROOTFS_USERS_TABLES" "\"${ROOT}/build/protea-users-table.txt\""
+# No root login on any console (threat model #5). Buildroot otherwise
+# ships root with an EMPTY password and a getty on the console. With root
+# login disabled Buildroot writes a locked ("*") root password; init and
+# S99protea still run as root and drop to the protea user with su.
+append_config "BR2_TARGET_ENABLE_ROOT_LOGIN" "n"
 append_config "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES" "\"${ROOT}/build/qemu/protea-linux.fragment\""
 
 make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl" olddefconfig

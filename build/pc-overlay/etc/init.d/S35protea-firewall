@@ -1,0 +1,18 @@
+#!/bin/sh
+# Loads the default-deny inbound firewall before any network service or
+# the desktop starts. Prints PROTEA_FIREWALL_OK for the QEMU boot test.
+case "$1" in
+  start|restart|reload)
+    if [ ! -x /usr/sbin/nft ]; then
+      echo "PROTEA_FIREWALL_FAILED nft missing"
+    elif /usr/sbin/nft -f /etc/nftables.conf; then
+      echo "PROTEA_FIREWALL_OK"
+    else
+      echo "PROTEA_FIREWALL_FAILED ruleset did not load"
+    fi
+    ;;
+  stop)
+    # Deliberately keeps the rules: stopping must not open the PC up.
+    ;;
+esac
+exit 0

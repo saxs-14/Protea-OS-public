@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PROTEA_BROKER
+    bool "protea-broker"
+    depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+    select BR2_PACKAGE_HOST_RUSTC
+    help
+      Protea privilege broker: the root service the unprivileged
+      desktop session asks to restart, shut down or change the
+      power profile. Every request is checked and logged.
