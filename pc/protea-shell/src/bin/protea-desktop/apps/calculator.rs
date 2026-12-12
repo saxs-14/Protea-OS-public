@@ -116,11 +116,7 @@ pub(crate) fn apply_pending(s: &mut (f64, Option<char>, String), entry: f64) {
         Some('+') => s.0 += entry,
         Some('-') => s.0 -= entry,
         Some('*') => s.0 *= entry,
-        Some('/') => {
-            if entry != 0.0 {
-                s.0 /= entry;
-            }
-        }
+        Some('/') if entry != 0.0 => s.0 /= entry,
         None => s.0 = entry,
         _ => {}
     }

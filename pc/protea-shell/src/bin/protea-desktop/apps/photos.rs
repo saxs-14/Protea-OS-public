@@ -1,5 +1,8 @@
 use super::*;
 
+/// A crop selection in widget coordinates: (start x, start y, end x, end y).
+type DragRect = (f64, f64, f64, f64);
+
 pub(crate) fn photos_dir() -> std::path::PathBuf {
     if let Ok(home) = std::env::var("HOME") {
         return std::path::PathBuf::from(home).join("Pictures");
@@ -110,7 +113,7 @@ pub(crate) fn build_photos_page(
     let picture = gtk::Picture::new();
     picture.set_vexpand(true);
     // Selection in widget coordinates: (start x, start y, end x, end y).
-    let selection: Rc<Cell<Option<(f64, f64, f64, f64)>>> = Rc::new(Cell::new(None));
+    let selection: Rc<Cell<Option<DragRect>>> = Rc::new(Cell::new(None));
     let selection_area = gtk::DrawingArea::new();
     {
         let selection = selection.clone();

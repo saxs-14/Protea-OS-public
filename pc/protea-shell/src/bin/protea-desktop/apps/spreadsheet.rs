@@ -183,9 +183,9 @@ pub(crate) fn build_spreadsheet_page(
         })
     };
 
-    for row in 0..SPREADSHEET_ROWS {
-        for col in 0..SPREADSHEET_COLS {
-            let entry = cells[row][col].clone();
+    for (row, row_cells) in cells.iter().enumerate() {
+        for (col, cell) in row_cells.iter().enumerate() {
+            let entry = cell.clone();
             let focus = gtk::EventControllerFocus::new();
             {
                 // Focusing a formula cell swaps its result back to the

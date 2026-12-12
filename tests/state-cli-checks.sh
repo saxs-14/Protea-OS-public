@@ -10,8 +10,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT/core"
 cargo build -q -p protea-core-cli
-CLI="$ROOT/core/target/debug/protea-core-cli"
+CLI="$ROOT/core/target/debug/protea-core"   # [[bin]] name of protea-core-cli
 [ -x "$CLI" ] || CLI="$CLI.exe"
+[ -x "$CLI" ] || { echo "FAIL: CLI binary not found at $CLI" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

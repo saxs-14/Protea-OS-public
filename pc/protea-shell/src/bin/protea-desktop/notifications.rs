@@ -1,5 +1,8 @@
 use super::*;
 
+/// Called with the action key when a notification action button is used.
+pub(crate) type ActionCallback = Rc<dyn Fn(&str)>;
+
 /// One entry in the notification centre.
 pub(crate) struct NotificationEntry {
     /// The D-Bus notification id, for entries posted over the bus - lets
@@ -14,7 +17,7 @@ pub(crate) struct NotificationEntry {
     /// button of its own here.
     pub(crate) actions: Vec<(String, String)>,
     /// Called with the action key when one of the action buttons is used.
-    pub(crate) on_action: Option<Rc<dyn Fn(&str)>>,
+    pub(crate) on_action: Option<ActionCallback>,
     /// Called once when the entry leaves the centre (Dismiss, Clear all,
     /// an action, or being pushed out by the history limit).
     pub(crate) on_closed: Option<Rc<dyn Fn()>>,
