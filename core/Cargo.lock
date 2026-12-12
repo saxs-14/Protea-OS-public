@@ -143,6 +143,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "protea-broker"
+version = "0.1.0"
+
+[[package]]
 name = "protea-core"
 version = "0.1.0"
 

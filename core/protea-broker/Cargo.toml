@@ -1,0 +1,9 @@
+[package]
+name = "protea-broker"
+version = "0.1.0"
+edition = "2021"
+license-file = "../../LICENSE"
+publish = false
+
+# std only: runs as root, so it carries no third-party code.
+[dependencies]

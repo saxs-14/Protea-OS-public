@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "protea-auth",
+    "protea-broker",
     "protea-core",
     "protea-core-cli",
 ]
