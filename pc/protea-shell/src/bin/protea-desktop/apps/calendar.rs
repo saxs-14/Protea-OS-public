@@ -58,7 +58,10 @@ pub(crate) fn sa_public_holiday_for(year: i32, month: i32, day: i32) -> Option<S
 /// then whenever the date rolls over) files today's public holiday and
 /// events in the notification centre and shows a summary toast. Events
 /// are date-only (no times), so "today" is the only reminder granularity.
-pub(crate) fn start_calendar_reminders(center: Rc<NotificationCenter>, display_toast: DisplayToast) {
+pub(crate) fn start_calendar_reminders(
+    center: Rc<NotificationCenter>,
+    display_toast: DisplayToast,
+) {
     let last_day: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     {
         let center = center.clone();
@@ -336,4 +339,3 @@ pub(crate) fn open_calendar_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

@@ -194,4 +194,3 @@ pub(crate) fn open_browser_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

@@ -377,7 +377,10 @@ impl NotificationCenter {
 /// centre and the toast. Needs a session bus (the image launches the
 /// shell under dbus-run-session); without one this logs a line to
 /// stderr and the shell carries on with in-process toasts only.
-pub(crate) fn start_notification_server(display_toast: DisplayToast, center: Rc<NotificationCenter>) {
+pub(crate) fn start_notification_server(
+    display_toast: DisplayToast,
+    center: Rc<NotificationCenter>,
+) {
     use gtk::gio;
 
     let node = match gio::DBusNodeInfo::for_xml(NOTIFICATIONS_INTROSPECTION_XML) {
@@ -430,7 +433,11 @@ pub(crate) fn start_notification_server(display_toast: DisplayToast, center: Rc<
     );
 }
 
-pub(crate) fn emit_notification_closed(connection: &gtk::gio::DBusConnection, id: u32, reason: u32) {
+pub(crate) fn emit_notification_closed(
+    connection: &gtk::gio::DBusConnection,
+    id: u32,
+    reason: u32,
+) {
     let _ = connection.emit_signal(
         None,
         NOTIFICATIONS_OBJECT_PATH,
@@ -687,4 +694,3 @@ pub(crate) fn toast_if_allowed(show_toast: &dyn Fn(&str), message: &str) {
         show_toast(message);
     }
 }
-

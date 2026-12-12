@@ -80,7 +80,12 @@ pub(crate) fn draw_protea_mark(cr: &gtk::cairo::Context, width: i32, height: i32
 /// failed" criticals right after the window presented, then a fatal Gdk
 /// shared-memory error). This instead redraws plain Cairo arcs on a
 /// timer tick, the same safe, primitive path as draw_protea_mark above.
-pub(crate) fn draw_loading_ring(cr: &gtk::cairo::Context, width: i32, height: i32, active_index: usize) {
+pub(crate) fn draw_loading_ring(
+    cr: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
+    active_index: usize,
+) {
     let size = width.min(height) as f64;
     let cx = width as f64 / 2.0;
     let cy = height as f64 / 2.0;
@@ -877,4 +882,3 @@ pub(crate) fn current_datetime_string() -> String {
         .map(|text| format!("{} UTC", text.trim()))
         .unwrap_or_else(|| "Time unavailable".to_string())
 }
-

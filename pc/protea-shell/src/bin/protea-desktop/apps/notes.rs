@@ -82,4 +82,3 @@ pub(crate) fn open_notes_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

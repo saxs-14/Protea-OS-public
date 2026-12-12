@@ -319,4 +319,3 @@ pub(crate) fn open_mmino_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

@@ -375,4 +375,3 @@ pub(crate) fn open_photos_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

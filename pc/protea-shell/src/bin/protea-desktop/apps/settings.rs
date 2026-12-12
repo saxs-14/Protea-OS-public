@@ -171,4 +171,3 @@ pub(crate) fn open_settings_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

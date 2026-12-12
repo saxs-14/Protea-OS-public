@@ -424,4 +424,3 @@ pub(crate) fn open_pdf_viewer_window(app: &Application) {
     window.set_child(Some(&page));
     window.present();
 }
-

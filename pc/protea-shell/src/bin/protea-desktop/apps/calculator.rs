@@ -133,4 +133,3 @@ pub(crate) fn format_number(n: f64) -> String {
         format!("{:.4}", n)
     }
 }
-

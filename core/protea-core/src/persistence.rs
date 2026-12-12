@@ -492,7 +492,9 @@ mod tests {
 
     #[test]
     fn unknown_mode_falls_back_to_desktop() {
-        let data = v1_file("Office").replace("format=1", "format=2").replace("mode=Office", "mode=Cinema");
+        let data = v1_file("Office")
+            .replace("format=1", "format=2")
+            .replace("mode=Office", "mode=Cinema");
         let state = deserialize(&data).unwrap();
         assert_eq!(state.mode, ProteaMode::Desktop);
         assert_eq!(state.settings.get("theme"), Some("coral"));

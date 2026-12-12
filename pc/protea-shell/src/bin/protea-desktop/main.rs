@@ -13,22 +13,21 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-mod ui;
-mod state;
+mod apps;
+mod launcher;
 mod notifications;
+mod state;
 mod system;
 mod theme;
-mod launcher;
-mod apps;
+mod ui;
 
-use ui::*;
-use state::*;
+use apps::*;
+use launcher::*;
 use notifications::*;
+use state::*;
 use system::*;
 use theme::*;
-use launcher::*;
-use apps::*;
-
+use ui::*;
 
 /// A spawned application tracked in the taskbar. Protea has no compositor-level
 /// window management yet (see docs/IMPLEMENTATION-STATUS.md), so a taskbar entry
@@ -274,4 +273,3 @@ fn main() -> glib::ExitCode {
 
     app.run_with_args(&[argv0])
 }
-

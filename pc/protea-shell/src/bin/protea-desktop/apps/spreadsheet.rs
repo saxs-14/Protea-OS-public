@@ -308,4 +308,3 @@ pub(crate) fn csv_parse_line(line: &str) -> Vec<String> {
     fields.push(current);
     fields
 }
-

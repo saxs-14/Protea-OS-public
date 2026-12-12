@@ -76,4 +76,3 @@ pub(crate) fn notify(status: &Label, show_toast: &dyn Fn(&str), message: &str, e
         show_toast(message);
     }
 }
-

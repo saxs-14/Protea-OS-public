@@ -348,7 +348,9 @@ pub(crate) fn discover_applications() -> Vec<(String, Vec<String>)> {
     apps.into_iter().collect()
 }
 
-pub(crate) fn parse_desktop_entry(text: &str) -> Option<(String, String, bool, bool, Option<String>, bool)> {
+pub(crate) fn parse_desktop_entry(
+    text: &str,
+) -> Option<(String, String, bool, bool, Option<String>, bool)> {
     let mut in_entry = false;
     let mut name = None;
     let mut exec = None;
@@ -487,4 +489,3 @@ pub(crate) fn launch_application(command: &[String]) -> std::io::Result<std::pro
     }
     process.spawn()
 }
-
