@@ -40,11 +40,15 @@ jobs:
           echo "Disk usage after cleanup:"
           df -h /
 
-      - name: Cache Buildroot source
-        uses: actions/cache@v4
+      # Buildroot source downloads. Restored and saved as separate steps so
+      # they are kept even when the build fails (actions/cache only saves on
+      # success, so after the old caches expired every run started cold).
+      - name: Restore Buildroot source cache
+        uses: actions/cache/restore@v4
         with:
           path: .cache
-          key: protea-buildroot-2025.02.18
+          key: protea-buildroot-2025.02.18-${{ github.run_id }}
+          restore-keys: protea-buildroot-2025.02.18
 
       # Compiler cache for the Buildroot build (BR2_CCACHE_DIR=.ccache).
       # Restored from the newest previous run and saved even when this run
@@ -63,7 +67,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # A cold build (no compiler cache: WebKit from scratch) takes 3-4 h,
+      # and on 2026-12-12 the runner died after 3 h 52 min with no log and
+      # nothing saved. So the first pass stops itself at 200 minutes, both
+      # caches are saved, and a second pass resumes the same build
+      # (Buildroot skips finished packages). The next run then starts warm.
       - name: Build Buildroot PC image
+        id: build_first_pass
+        timeout-minutes: 200
+        continue-on-error: true
         run: |
           chmod +x build/fetch-buildroot.sh build/build-pc.sh build/prepare-pc-overlay.sh build/qemu/run-console.sh build/validate-pc-image.sh
           ./build/build-pc.sh
@@ -74,6 +86,26 @@ jobs:
         with:
           path: .ccache
           key: protea-ccache-${{ github.run_id }}
+
+      - name: Save Buildroot source cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: protea-buildroot-2025.02.18-${{ github.run_id }}
+
+      - name: Finish Buildroot PC image (resume)
+        if: steps.build_first_pass.outcome != 'success'
+        run: |
+          df -h /
+          PROTEA_BUILD_RESUME=1 ./build/build-pc.sh
+
+      - name: Save compiler cache after resume
+        if: always() && steps.build_first_pass.outcome != 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: protea-ccache-${{ github.run_id }}-resumed
 
       - name: Verify expected image artifacts
         run: |

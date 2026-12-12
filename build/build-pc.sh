@@ -6,7 +6,11 @@ BUILD_DIR="${ROOT}/output/pc"
 BUILDROOT="$("${ROOT}/build/fetch-buildroot.sh")"
 
 mkdir -p "${BUILD_DIR}"
-rm -rf "${BUILD_DIR}/build" "${BUILD_DIR}/host" "${BUILD_DIR}/target"
+# PROTEA_BUILD_RESUME=1 continues an interrupted build in place (CI's
+# second pass); otherwise always start from a clean tree.
+if [ "${PROTEA_BUILD_RESUME:-0}" != "1" ]; then
+  rm -rf "${BUILD_DIR}/build" "${BUILD_DIR}/host" "${BUILD_DIR}/target"
+fi
 "${ROOT}/build/prepare-pc-overlay.sh"
 
 # Pre-vendor Cargo dependencies for offline Buildroot package builds
