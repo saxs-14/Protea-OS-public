@@ -1,0 +1,15 @@
+[package]
+name = "protea-auth"
+version = "0.1.0"
+edition = "2021"
+description = "Local sign-in credential storage and verification for Protea OS"
+license-file = "../../LICENSE"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Argon2id password hashing (RustCrypto). Default features: alloc,
+# getrandom (OS random salts) and password-hash (PHC strings).
+argon2 = "0.6"

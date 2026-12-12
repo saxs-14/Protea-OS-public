@@ -1,6 +1,6 @@
 # Protea OS — agent notes
 
-Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli; `pc/` GTK4 shell), Android launcher (Gradle, API 36), Buildroot PC image. No Node.js — do not introduce JS tooling.
+Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli + protea-auth; `pc/` GTK4 shell), Android launcher (Gradle, API 36), Buildroot PC image. No Node.js — do not introduce JS tooling.
 
 ## Layout
 - `core/` shared Rust contracts/services · `pc/` GTK4 shell · `phone/launcher` Android launcher (+ AOSP docs)
@@ -16,6 +16,10 @@ Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli; `
 ## CI (`.github/workflows/`)
 core.yml (fmt --check, test, clippy, CLI smoke) · pc.yml (fmt --check, check, clippy) · phone.yml (assembleDebug) · pc-image.yml (Buildroot image + QEMU boot expecting `PROTEA_BOOT_OK`).
 CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all` before committing.
+
+## Security
+- `docs/THREAT-MODEL.md` lists threats by component; update it when anything gains a privilege, file, socket or listener.
+- `protea-core` stays std-only. Crates with external dependencies (e.g. `protea-auth` → `argon2`) live in their own workspace member.
 
 ## Status and licence
 - `docs/IMPLEMENTATION-STATUS.md` is the single source of truth for status; update it with each feature.

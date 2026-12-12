@@ -17,6 +17,7 @@ This document records what is actually implemented in the repository. It deliber
 - Atomic state-file replacement.
 - Unix state-file permissions set to 0600 when saved.
 - Unit tests for state, persistence, permissions, hardware tiers, and mode policies.
+- `protea-auth` crate (Phase 1, not yet used by the shell): the sign-in PIN or password is stored only as an Argon2id hash (19 MiB, 2 passes, random salt) in a 0600 file. Five wrong attempts are free; each further one locks sign-in for 30 s, doubling to a 15-minute cap, and attempts during a lock-out are refused without checking the hash. Change requires the current secret; tampered files (non-Argon2id hash, unknown format) are rejected. Unit-tested, including the lock-out timing.
 
 ### PC shell
 - GTK4 desktop executable.

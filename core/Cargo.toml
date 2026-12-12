@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "protea-auth",
     "protea-core",
     "protea-core-cli",
 ]
