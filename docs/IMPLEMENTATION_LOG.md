@@ -1,5 +1,7 @@
 # Implementation log
 
+> **Historical snapshot (2026-10-23).** Its "not proven bootable" conclusion is out of date: the PC image has booted in QEMU in CI since 2026-11-01. See [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) for current status.
+
 ## Baseline inspected
 
 - Local branch: `main`

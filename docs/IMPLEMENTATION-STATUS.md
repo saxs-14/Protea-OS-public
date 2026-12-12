@@ -1,5 +1,7 @@
 # Protea OS — Implementation Status
 
+**This is the single source of truth for project status.** `ENGINEERING_STATUS.md` and `IMPLEMENTATION_LOG.md` are historical snapshots; `ROADMAP.md` tracks scope.
+
 This document records what is actually implemented in the repository. It deliberately separates working software from work that still requires a real machine, emulator, device, signing keys, or production infrastructure.
 
 ## Implemented
@@ -11,7 +13,7 @@ This document records what is actually implemented in the repository. It deliber
 - Local identity model.
 - Settings and local permissions.
 - Desktop, Office, Gaming, and Dev mode contracts.
-- Versioned local state format.
+- Versioned local state format (v2). v1 files still load and are rewritten as v2 on the next save; an unrecognised mode falls back to Desktop instead of making the state unreadable; files from a newer, unknown format version are rejected.
 - Atomic state-file replacement.
 - Unix state-file permissions set to 0600 when saved.
 - Unit tests for state, persistence, permissions, hardware tiers, and mode policies.
@@ -55,7 +57,7 @@ This document records what is actually implemented in the repository. It deliber
 
 ### Engineering
 - GitHub Actions for core, PC, and phone builds.
-- Formatting, unit tests, and Clippy enforcement for the Rust core.
+- Formatting (`cargo fmt --check`), unit tests, and Clippy (`-D warnings`) enforced in CI for the Rust core; formatting and Clippy also enforced for the PC shell.
 - Android debug-build automation.
 - Buildroot bootstrap/build scripts pinned to a reproducible LTS release.
 - PC image CI concurrency control so stale image builds do not occupy the runner queue indefinitely.
@@ -76,7 +78,7 @@ The following still require implementation and/or real-world validation:
 1. Real graphical session use on physical PC hardware (QEMU boot of both the ext2 image and the installation ISO is now verified in CI; physical hardware is not).
 2. Real graphical login/session startup beyond the automated readiness marker - interactive use of the desktop has not been observed by a human.
 3. Deeper Wayland compositor/window-management integration beyond the current Weston/GTK4 session.
-4. Full desktop shell: settings, notifications, networking, file manager, system tray, lock screen and shutdown/reboot controls.
+4. Remaining desktop shell pieces: Wi-Fi, system tray, a lock screen that actually requires a PIN or password, and per-app sandboxing (settings, notifications, wired networking, a file manager and shutdown/reboot controls now exist).
 5. Hardware-specific GPU acceleration and graphics testing.
 6. Deeper Gaming/Office performance controls beyond power-profile selection.
 7. Secure update and rollback system.
