@@ -7,7 +7,16 @@ use crate::{
     ProteaState, Settings,
 };
 
-const FORMAT_VERSION: u32 = 1;
+/// Format written by this build.
+///
+/// v2 (current): a `mode` value this build does not recognise falls back to
+/// `ProteaMode::Desktop` instead of failing the whole load, so a state file
+/// written by a newer build with an extra mode still opens.
+/// v1: same keys, but an unknown mode was a hard error. v1 files are read
+/// as-is and rewritten as v2 on the next save.
+const FORMAT_VERSION: u32 = 2;
+/// Oldest format this build can still read.
+const MIN_FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug)]
 pub enum StateStoreError {
@@ -75,6 +84,66 @@ impl StateStore {
         File::open(&self.path)?.read_to_string(&mut data)?;
         deserialize(&data)
     }
+
+    /// Loads the saved state, or creates and saves one from `init` when there
+    /// is none yet.
+    ///
+    /// An existing file is never silently overwritten: if it exists but cannot
+    /// be parsed (corrupt, or written by a newer build), it is first renamed to
+    /// `<name>.unreadable` (or `.unreadable.N`) so the user's identity and
+    /// settings can still be recovered, and `LoadOutcome::Recovered` names it.
+    /// Any other I/O error (for example permission denied) is returned without
+    /// touching the file.
+    pub fn load_or_init(
+        &self,
+        init: impl FnOnce() -> ProteaState,
+    ) -> Result<(ProteaState, LoadOutcome), StateStoreError> {
+        match self.load() {
+            Ok(state) => Ok((state, LoadOutcome::Loaded)),
+            Err(StateStoreError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                let state = init();
+                self.save(&state)?;
+                Ok((state, LoadOutcome::Created))
+            }
+            Err(StateStoreError::InvalidFormat(_)) => {
+                let backup = self.unused_backup_path();
+                fs::rename(&self.path, &backup)?;
+                let state = init();
+                self.save(&state)?;
+                Ok((state, LoadOutcome::Recovered(backup)))
+            }
+            Err(other) => Err(other),
+        }
+    }
+
+    fn unused_backup_path(&self) -> PathBuf {
+        let mut name = self.path.as_os_str().to_owned();
+        name.push(".unreadable");
+        let first = PathBuf::from(&name);
+        if !first.exists() {
+            return first;
+        }
+        (1u32..)
+            .map(|n| {
+                let mut numbered = name.clone();
+                numbered.push(format!(".{n}"));
+                PathBuf::from(numbered)
+            })
+            .find(|p| !p.exists())
+            .expect("an unused backup name exists")
+    }
+}
+
+/// What `StateStore::load_or_init` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadOutcome {
+    /// The existing state file was read.
+    Loaded,
+    /// No state file existed; a new one was created.
+    Created,
+    /// The existing file could not be read; it was moved to this path and a
+    /// new state was created.
+    Recovered(PathBuf),
 }
 
 fn serialize(state: &ProteaState) -> String {
@@ -148,7 +217,7 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
             "storage_mb" => storage = Some(parse_u64(value, "storage_mb")?),
             "has_gpu" => gpu = Some(parse_bool(value, "has_gpu")?),
             "has_battery" => battery = Some(parse_bool(value, "has_battery")?),
-            "mode" => mode = Some(parse_mode(value)?),
+            "mode" => mode = Some(parse_mode(value)),
             "identity" if !value.is_empty() => {
                 let (id, name) = value
                     .split_once('|')
@@ -168,10 +237,14 @@ fn deserialize(data: &str) -> Result<ProteaState, StateStoreError> {
         }
     }
 
-    if format != Some(FORMAT_VERSION) {
-        return Err(StateStoreError::InvalidFormat(
-            "unsupported format version".into(),
-        ));
+    match format {
+        Some(v) if (MIN_FORMAT_VERSION..=FORMAT_VERSION).contains(&v) => {}
+        Some(v) => {
+            return Err(StateStoreError::InvalidFormat(format!(
+                "unsupported format version {v} (this build reads {MIN_FORMAT_VERSION} to {FORMAT_VERSION})"
+            )));
+        }
+        None => return Err(missing("format")),
     }
 
     let device = DeviceProfile::new(
@@ -238,13 +311,15 @@ fn parse_tier(v: &str) -> Result<HardwareTier, StateStoreError> {
         _ => Err(invalid("hardware_tier")),
     }
 }
-fn parse_mode(v: &str) -> Result<ProteaMode, StateStoreError> {
+/// Unknown modes (for example one added by a newer build) fall back to
+/// Desktop, the default mode, rather than making the whole state unreadable.
+fn parse_mode(v: &str) -> ProteaMode {
     match v {
-        "Desktop" => Ok(ProteaMode::Desktop),
-        "Office" => Ok(ProteaMode::Office),
-        "Gaming" => Ok(ProteaMode::Gaming),
-        "Dev" => Ok(ProteaMode::Dev),
-        _ => Err(invalid("mode")),
+        "Desktop" => ProteaMode::Desktop,
+        "Office" => ProteaMode::Office,
+        "Gaming" => ProteaMode::Gaming,
+        "Dev" => ProteaMode::Dev,
+        _ => ProteaMode::Desktop,
     }
 }
 fn parse_permission(v: &str) -> Result<crate::Permission, StateStoreError> {
@@ -293,5 +368,151 @@ mod tests {
         assert_eq!(loaded, state);
         assert_eq!(loaded.settings.get("multiline"), Some("line1\nline2"));
         let _ = fs::remove_file(path);
+    }
+
+    fn temp_state_path(tag: &str) -> PathBuf {
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("protea-test-{tag}-{id}.state"))
+    }
+
+    fn fresh_state() -> ProteaState {
+        ProteaState::new(DeviceProfile::new(
+            DeviceClass::Pc,
+            HardwareTier::Minimum,
+            2048,
+            32000,
+            false,
+            true,
+        ))
+    }
+
+    #[test]
+    fn load_or_init_creates_when_missing() {
+        let path = temp_state_path("create");
+        let store = StateStore::new(&path);
+        let (state, outcome) = store.load_or_init(fresh_state).unwrap();
+        assert_eq!(outcome, LoadOutcome::Created);
+        assert_eq!(store.load().unwrap(), state);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn load_or_init_loads_existing() {
+        let path = temp_state_path("load");
+        fs::write(&path, v1_file("Gaming")).unwrap();
+        let store = StateStore::new(&path);
+        let (state, outcome) = store
+            .load_or_init(|| panic!("must not reinitialise"))
+            .unwrap();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(state.mode, ProteaMode::Gaming);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn load_or_init_keeps_unreadable_file() {
+        let path = temp_state_path("recover");
+        let newer = v1_file("Desktop").replace("format=1", "format=9");
+        fs::write(&path, &newer).unwrap();
+        let store = StateStore::new(&path);
+
+        let (_, outcome) = store.load_or_init(fresh_state).unwrap();
+        let LoadOutcome::Recovered(backup) = outcome else {
+            panic!("expected Recovered, got {outcome:?}");
+        };
+        assert_eq!(fs::read_to_string(&backup).unwrap(), newer);
+        assert!(store.load().is_ok());
+
+        // A second unreadable file gets a numbered backup, not an overwrite.
+        fs::write(&path, "garbage").unwrap();
+        let (_, outcome) = store.load_or_init(fresh_state).unwrap();
+        let LoadOutcome::Recovered(second) = outcome else {
+            panic!("expected Recovered, got {outcome:?}");
+        };
+        assert_ne!(second, backup);
+        assert_eq!(fs::read_to_string(&second).unwrap(), "garbage");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), newer);
+
+        for p in [path, backup, second] {
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    fn v1_file(mode: &str) -> String {
+        format!(
+            "format=1\ndevice_class=Pc\nhardware_tier=Minimum\nmemory_mb=2048\n\
+             storage_mb=32000\nhas_gpu=false\nhas_battery=true\nmode={mode}\n\
+             identity=user-1|Protea User\nsetting=theme|coral\npermission=Network\n"
+        )
+    }
+
+    #[test]
+    fn writes_current_format_version() {
+        let state = ProteaState::new(DeviceProfile::new(
+            DeviceClass::Pc,
+            HardwareTier::Minimum,
+            2048,
+            32000,
+            false,
+            true,
+        ));
+        assert!(serialize(&state).starts_with(&format!("format={FORMAT_VERSION}\n")));
+        assert_eq!(FORMAT_VERSION, 2);
+    }
+
+    #[test]
+    fn reads_every_v1_mode() {
+        for (name, mode) in [
+            ("Desktop", ProteaMode::Desktop),
+            ("Office", ProteaMode::Office),
+            ("Gaming", ProteaMode::Gaming),
+            ("Dev", ProteaMode::Dev),
+        ] {
+            let state = deserialize(&v1_file(name)).unwrap();
+            assert_eq!(state.mode, mode, "v1 mode {name}");
+            assert_eq!(state.settings.get("theme"), Some("coral"));
+            assert!(state.permissions.is_granted(crate::Permission::Network));
+            assert_eq!(
+                state.identity.as_ref().map(|i| i.display_name.as_str()),
+                Some("Protea User")
+            );
+        }
+    }
+
+    #[test]
+    fn v1_file_is_rewritten_as_v2() {
+        let state = deserialize(&v1_file("Office")).unwrap();
+        let rewritten = serialize(&state);
+        assert!(rewritten.starts_with("format=2\n"));
+        assert_eq!(deserialize(&rewritten).unwrap(), state);
+    }
+
+    #[test]
+    fn unknown_mode_falls_back_to_desktop() {
+        let data = v1_file("Office").replace("format=1", "format=2").replace("mode=Office", "mode=Cinema");
+        let state = deserialize(&data).unwrap();
+        assert_eq!(state.mode, ProteaMode::Desktop);
+        assert_eq!(state.settings.get("theme"), Some("coral"));
+    }
+
+    #[test]
+    fn rejects_newer_and_missing_format() {
+        let newer = v1_file("Desktop").replace("format=1", "format=3");
+        assert!(matches!(
+            deserialize(&newer),
+            Err(StateStoreError::InvalidFormat(msg)) if msg.contains("unsupported format version 3")
+        ));
+
+        let older = v1_file("Desktop").replace("format=1", "format=0");
+        assert!(deserialize(&older).is_err());
+
+        let none = v1_file("Desktop").replace("format=1\n", "");
+        assert!(matches!(
+            deserialize(&none),
+            Err(StateStoreError::InvalidFormat(msg)) if msg == "missing format"
+        ));
     }
 }
