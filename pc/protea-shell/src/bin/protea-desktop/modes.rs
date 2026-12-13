@@ -76,6 +76,8 @@ pub(crate) fn apply_shell_side(mode: ProteaMode) {
     }
 }
 
+type SwitchedCallback = std::boxed::Box<dyn Fn(ProteaMode)>;
+
 /// The mode buttons and what the shell knows about the current mode.
 pub(crate) struct ModeControls {
     buttons: Vec<(ProteaMode, ToggleButton)>,
@@ -85,7 +87,7 @@ pub(crate) struct ModeControls {
     /// not count as a new switch.
     reverting: Cell<bool>,
     /// Called after every committed switch, with the new mode.
-    on_switched: RefCell<Vec<std::boxed::Box<dyn Fn(ProteaMode)>>>,
+    on_switched: RefCell<Vec<SwitchedCallback>>,
 }
 
 impl ModeControls {
