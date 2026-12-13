@@ -199,6 +199,9 @@ jobs:
       # ISO can be downloaded and inspected. Missing files are not hidden.
       - name: Upload built images for diagnosis
         if: ${{ always() && steps.build.outcome != 'failure' && (hashFiles('output/pc/images/rootfs.iso9660') != '' || hashFiles('output/pc/images/rootfs.ext2') != '') }}
+        # Storage for private repos is small (it ran out on 2026-12-13):
+        # an upload problem must not fail a build that passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: protea-pc-images-${{ github.run_number }}
@@ -207,11 +210,12 @@ jobs:
             output/pc/images/bzImage
             output/pc/images/rootfs.ext2
           if-no-files-found: warn
-          compression-level: 0
-          retention-days: 14
+          compression-level: 6
+          retention-days: 3
 
       - name: Upload QEMU and ISO diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: protea-boot-diagnostics-${{ github.run_number }}
