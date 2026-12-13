@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PROTEA_AUTHD
+    bool "protea-authd"
+    depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+    select BR2_PACKAGE_HOST_RUSTC
+    help
+      Protea sign-in service: the root service that keeps the
+      sign-in PIN or password (Argon2id hash) in /var/lib/protea,
+      out of the desktop user's reach, and enforces the lock-out.

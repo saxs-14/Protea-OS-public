@@ -130,6 +130,8 @@ pub(crate) fn build_settings_page(
     language_note.set_xalign(0.0);
     root.append(&language_note);
 
+    root.append(&build_change_secret_section(show_toast.clone()));
+
     let info = Label::new(Some(&format!(
         "{} local settings. Changes are written to the local Protea state file.",
         state.settings.len()

@@ -22,6 +22,7 @@ CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all`
 - `protea-core` stays std-only. Crates with external dependencies (e.g. `protea-auth` → `argon2`) live in their own workspace member.
 - The PC image builds Rust with Buildroot 2025.02's Rust 1.82: every dependency must support it (no edition 2024). Update lockfiles with `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update ...`; core.yml and pc.yml check with `cargo +1.82`.
 - `protea-broker` runs as root: keep it std-only and its request list minimal. New privileged actions go there, never into the shell.
+- `protea-authd` (binary in `protea-auth`) runs as root and owns the sign-in credential; the shell only uses `protea_auth::service::Credentials`, never the file directly.
 - User-facing shell text goes through `tr()` with an entry in `pc/protea-shell/po/*.po` (see its README).
 
 ## Status and licence
@@ -29,4 +30,4 @@ CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all`
 - Proprietary, all rights reserved (`LICENSE`). Do not add open-source licence headers.
 
 ## Local environment
-Rust (rustup, with rustfmt and clippy) is installed on the Windows dev PC, so `cargo fmt` works locally; building and testing need the MSVC linker, which is not installed, so tests run in CI. PC image/GTK builds need Linux.
+Rust (rustup, with rustfmt and clippy) is installed on the Windows dev PC. The MSVC linker is not, so build and test the core workspace with the self-contained GNU toolchain: `cargo +stable-x86_64-pc-windows-gnu test --workspace` (and `clippy`) from `core/`. Unix-only code (sockets, daemons) is tested in CI. PC image/GTK builds need Linux.

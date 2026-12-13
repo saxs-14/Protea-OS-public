@@ -217,7 +217,7 @@ exit 0
 EOF
 
 chmod 0755 "${OVERLAY}/etc/init.d/S99protea"
-chmod 0755 "${OVERLAY}/etc/init.d/S35protea-firewall" "${OVERLAY}/etc/init.d/S50protea-broker"
+chmod 0755 "${OVERLAY}/etc/init.d/S35protea-firewall" "${OVERLAY}/etc/init.d/S50protea-broker" "${OVERLAY}/etc/init.d/S45protea-authd"
 
 APPS_DIR="${OVERLAY}/usr/share/applications"
 mkdir -p "${APPS_DIR}"
