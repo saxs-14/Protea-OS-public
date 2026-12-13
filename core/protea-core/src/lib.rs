@@ -10,11 +10,14 @@ pub mod design;
 pub mod files;
 pub mod formula;
 pub mod holidays;
+pub mod loadshedding;
 pub mod markup;
 pub mod mmino;
 pub mod modes;
 pub mod network;
 pub mod notifications;
+pub mod tv;
+pub mod usability;
 pub mod web;
 pub use mmino::{
     AudioFormat, AudioTrack, LocalLibrary, PlaybackQueue, PlaybackState, Playlist, RepeatMode,
