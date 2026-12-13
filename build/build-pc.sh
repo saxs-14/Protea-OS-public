@@ -29,6 +29,16 @@ replace-with = "vendored-sources"
 directory = "../vendor"
 EOF
   )
+
+  # The core workspace needs vendoring too since protea-auth (argon2)
+  # joined it: Buildroot builds protea-broker and protea-core-cli with
+  # --offline, and cargo resolves the whole workspace.
+  echo "Vendoring Cargo dependencies for the core workspace..."
+  (
+    cd "${ROOT}/core"
+    mkdir -p .cargo
+    cargo vendor vendor > .cargo/config.toml
+  )
 fi
 
 make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl" qemu_x86_64_defconfig
