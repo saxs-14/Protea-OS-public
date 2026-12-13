@@ -2,7 +2,8 @@ name: Protea Core
 
 on:
   push:
-    branches: [main]
+    # phases-*: cheap Linux checks for work branches (no image build).
+    branches: [main, "phases-*"]
     paths: ["core/**", "tests/**", ".github/workflows/core.yml"]
   pull_request:
     paths: ["core/**", "tests/**", ".github/workflows/core.yml"]
