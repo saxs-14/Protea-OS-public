@@ -5,11 +5,15 @@
 mod persistence;
 pub use persistence::{LoadOutcome, StateStore, StateStoreError};
 
+pub mod audio;
+pub mod files;
 pub mod formula;
 pub mod holidays;
 pub mod markup;
 pub mod mmino;
 pub mod modes;
+pub mod network;
+pub mod notifications;
 pub mod web;
 pub use mmino::{
     AudioFormat, AudioTrack, LocalLibrary, PlaybackQueue, PlaybackState, Playlist, RepeatMode,
