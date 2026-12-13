@@ -389,6 +389,7 @@ pub(crate) fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::O
     };
     start_notification_server(display_toast.clone(), notification_center.clone());
     start_calendar_reminders(notification_center.clone(), display_toast.clone());
+    start_loadshedding_watch(notification_center.clone(), display_toast.clone());
 
     // The taskbar's running-apps row, created before the app pages so the
     // ones that open external windows (Browser, Dev Tools' terminal) can

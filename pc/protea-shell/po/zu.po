@@ -196,3 +196,41 @@ msgstr "Shintsha imodi"
 #, fuzzy
 msgid "Undo: back to {}"
 msgstr "Hlehlisa: buyela ku-{}"
+
+# Added 2026-12-13, not yet translated (shows in English).
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Solid"
+msgstr ""
+
+msgid "Glass Lite"
+msgstr ""
+
+msgid "Glass"
+msgstr ""
+
+msgid "Glass Pro"
+msgstr ""
+
+msgid "Look"
+msgstr ""
+
+msgid "Reduce transparency"
+msgstr ""
+
+msgid "This PC can show up to:"
+msgstr ""
+
+msgid "Load-shedding schedule: one cut per line, e.g. 2026-12-14 18:00-20:30 4 (date, start-end, stage)"
+msgstr ""
+
+msgid "Load-shedding schedule"
+msgstr ""
+
+msgid "Load-shedding schedule: these lines are not in the right form:"
+msgstr ""
+
+msgid "Load-shedding"
+msgstr ""

@@ -130,6 +130,75 @@ pub(crate) fn build_settings_page(
     language_note.set_xalign(0.0);
     root.append(&language_note);
 
+    // Look (glass level). The PC's own limit is shown; a choice above it
+    // is drawn at the limit (protea_core::design::choose_level).
+    const LOOK_IDS: [&str; 5] = ["", "solid", "glass-lite", "glass", "glass-pro"];
+    let look_names = [
+        tr("Automatic"),
+        tr("Solid"),
+        tr("Glass Lite"),
+        tr("Glass"),
+        tr("Glass Pro"),
+    ];
+    let look_name_refs: Vec<&str> = look_names.iter().map(String::as_str).collect();
+    let look_row = Box::new(Orientation::Horizontal, 10);
+    let look_label = Label::new(Some(&tr("Look")));
+    look_label.set_width_chars(12);
+    let look_dropdown = gtk::DropDown::from_strings(&look_name_refs);
+    look_dropdown.set_hexpand(true);
+    set_accessible_label(&look_dropdown, &tr("Look"));
+    let saved_look = state.settings.get("glass").unwrap_or("");
+    look_dropdown.set_selected(
+        LOOK_IDS
+            .iter()
+            .position(|id| *id == saved_look)
+            .unwrap_or(0) as u32,
+    );
+    look_row.append(&look_label);
+    look_row.append(&look_dropdown);
+    root.append(&look_row);
+    let reduce_transparency = gtk::CheckButton::with_label(&tr("Reduce transparency"));
+    reduce_transparency.set_active(state.settings.get("reduce_transparency") == Some("true"));
+    root.append(&reduce_transparency);
+    let best_look = protea_core::design::choose_level(
+        protea_core::design::DisplayFacts {
+            reduce_transparency: false,
+            power_saving: false,
+            ..display_facts(&state.settings)
+        },
+        None,
+    );
+    let look_note = Label::new(Some(&format!(
+        "{} {}",
+        tr("This PC can show up to:"),
+        look_names[GlassLevel::ALL
+            .iter()
+            .position(|level| *level == best_look)
+            .unwrap_or(0)
+            + 1]
+    )));
+    look_note.add_css_class("dim-label");
+    look_note.set_xalign(0.0);
+    root.append(&look_note);
+
+    // Load-shedding schedule, read once a minute by power.rs.
+    let schedule_label = Label::new(Some(&tr(
+        "Load-shedding schedule: one cut per line, e.g. 2026-12-14 18:00-20:30 4 (date, start-end, stage)",
+    )));
+    schedule_label.set_wrap(true);
+    schedule_label.set_xalign(0.0);
+    root.append(&schedule_label);
+    let schedule_view = gtk::TextView::new();
+    set_accessible_label(&schedule_view, &tr("Load-shedding schedule"));
+    schedule_view.set_monospace(true);
+    schedule_view
+        .buffer()
+        .set_text(&std::fs::read_to_string(loadshedding_path()).unwrap_or_default());
+    let schedule_scroller = gtk::ScrolledWindow::new();
+    schedule_scroller.set_min_content_height(80);
+    schedule_scroller.set_child(Some(&schedule_view));
+    root.append(&schedule_scroller);
+
     root.append(&build_change_secret_section(show_toast.clone()));
 
     let info = Label::new(Some(&format!(
@@ -186,6 +255,45 @@ pub(crate) fn build_settings_page(
                 selected_wallpaper
             },
         );
+
+        current.settings.set(
+            "glass",
+            LOOK_IDS[(look_dropdown.selected() as usize).min(LOOK_IDS.len() - 1)],
+        );
+        current.settings.set(
+            "reduce_transparency",
+            if reduce_transparency.is_active() {
+                "true"
+            } else {
+                "false"
+            },
+        );
+
+        let buffer = schedule_view.buffer();
+        let schedule = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string();
+        let (_, bad_lines) = protea_core::loadshedding::parse_schedule(&schedule);
+        if !bad_lines.is_empty() {
+            let numbers: Vec<String> = bad_lines.iter().map(usize::to_string).collect();
+            save_info.set_text(&format!(
+                "{} {}",
+                tr("Load-shedding schedule: these lines are not in the right form:"),
+                numbers.join(", ")
+            ));
+            return;
+        }
+        let schedule_path = loadshedding_path();
+        let saved_schedule = schedule_path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&schedule_path, &schedule));
+        if let Err(error) = saved_schedule {
+            save_info.set_text(&format!(
+                "Could not save the load-shedding schedule: {error}"
+            ));
+            return;
+        }
 
         match save_store.save(&current) {
             Ok(()) => {

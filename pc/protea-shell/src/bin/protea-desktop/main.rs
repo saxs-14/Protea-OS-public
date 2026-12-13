@@ -5,6 +5,7 @@ use gtk::{
     Revealer, RevealerTransitionType, SearchEntry, Separator, Stack, StackTransitionType,
     ToggleButton,
 };
+use protea_core::design::GlassLevel;
 use protea_core::{
     AudioFormat, AudioTrack, DeviceClass, DeviceProfile, HardwareTier, ModePolicy, Permission,
     PlaybackQueue, PlaybackState, ProteaIdentity, ProteaMode, ProteaState, StateStore,
@@ -19,6 +20,7 @@ mod launcher;
 mod lock;
 mod modes;
 mod notifications;
+mod power;
 mod state;
 mod system;
 mod theme;
@@ -30,6 +32,7 @@ use launcher::*;
 use lock::*;
 use modes::*;
 use notifications::*;
+use power::*;
 use state::*;
 use system::*;
 use theme::*;
