@@ -249,7 +249,13 @@ make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}
 # Fail now, minutes in, naming every request that did not survive.
 dropped=()
 for line in "${REQUESTED_CONFIG[@]}"; do
-  grep -qxF -- "$line" "${BUILD_DIR}/.config" || dropped+=("$line")
+  # Kconfig writes an "n" as "# SYMBOL is not set".
+  if [[ "$line" == *=n ]]; then
+    want="# ${line%=n} is not set"
+  else
+    want="$line"
+  fi
+  grep -qxF -- "$want" "${BUILD_DIR}/.config" || dropped+=("$line")
 done
 if ((${#dropped[@]})); then
   printf "CONFIG DROPPED by olddefconfig: %s\n" "${dropped[@]}" >&2
