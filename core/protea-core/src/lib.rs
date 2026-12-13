@@ -6,6 +6,7 @@ mod persistence;
 pub use persistence::{LoadOutcome, StateStore, StateStoreError};
 
 pub mod audio;
+pub mod design;
 pub mod files;
 pub mod formula;
 pub mod holidays;
