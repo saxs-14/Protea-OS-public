@@ -1,0 +1,150 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: protea-desktop\n"
+"Language: zu\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+# isiZulu - DRAFT. Not yet reviewed by a fluent speaker; every entry is
+# marked fuzzy until it is. See po/README.md.
+
+#, fuzzy
+msgid "Create a PIN to protect this PC."
+msgstr "Dala i-PIN ukuze uvikele le khompyutha."
+
+#, fuzzy
+msgid "Create a password to protect this PC."
+msgstr "Dala iphasiwedi ukuze uvikele le khompyutha."
+
+#, fuzzy
+msgid "New PIN (4-12 digits)"
+msgstr "I-PIN entsha (izinombolo ezi-4 kuya kwezi-12)"
+
+#, fuzzy
+msgid "New password (8+ characters)"
+msgstr "Iphasiwedi entsha (izinhlamvu ezi-8 noma ngaphezulu)"
+
+#, fuzzy
+msgid "Confirm PIN"
+msgstr "Qinisekisa i-PIN"
+
+#, fuzzy
+msgid "Confirm password"
+msgstr "Qinisekisa iphasiwedi"
+
+#, fuzzy
+msgid "Use a password instead"
+msgstr "Sebenzisa iphasiwedi esikhundleni salokho"
+
+#, fuzzy
+msgid "Create PIN and sign in"
+msgstr "Dala i-PIN bese ungena"
+
+#, fuzzy
+msgid "Create password and sign in"
+msgstr "Dala iphasiwedi bese ungena"
+
+#, fuzzy
+msgid "Sign In"
+msgstr "Ngena"
+
+#, fuzzy
+msgid "PIN"
+msgstr "I-PIN"
+
+#, fuzzy
+msgid "Password"
+msgstr "Iphasiwedi"
+
+#, fuzzy
+msgid "Enter your PIN to sign in."
+msgstr "Faka i-PIN yakho ukuze ungene."
+
+#, fuzzy
+msgid "Enter your password to sign in."
+msgstr "Faka iphasiwedi yakho ukuze ungene."
+
+#, fuzzy
+msgid "The two PINs do not match."
+msgstr "Ama-PIN amabili awafani."
+
+#, fuzzy
+msgid "The two passwords do not match."
+msgstr "Amaphasiwedi amabili awafani."
+
+#, fuzzy
+msgid "Saving..."
+msgstr "Iyalondoloza..."
+
+#, fuzzy
+msgid "Checking..."
+msgstr "Iyahlola..."
+
+#, fuzzy
+msgid "Wrong. The next wrong attempt locks sign-in for a while."
+msgstr "Akulungile. Umzamo olandelayo ongalungile uzovimba ukungena isikhashana."
+
+#, fuzzy
+msgid "Wrong. 1 attempt left before sign-in locks."
+msgstr "Akulungile. Kusele umzamo o-1 ngaphambi kokuba ukungena kuvinjwe."
+
+#, fuzzy
+msgid "Wrong. {} attempts left before sign-in locks."
+msgstr "Akulungile. Kusele imizamo engu-{} ngaphambi kokuba ukungena kuvinjwe."
+
+#, fuzzy
+msgid "Too many wrong attempts. Try again in {} s."
+msgstr "Imizamo eminingi kakhulu engalungile. Zama futhi emuva kwemizuzwana engu-{}."
+
+#, fuzzy
+msgid "You can try again now."
+msgstr "Ungazama futhi manje."
+
+#, fuzzy
+msgid "No PIN is set yet."
+msgstr "Ayikasethwa i-PIN."
+
+#, fuzzy
+msgid "The saved PIN could not be read. An administrator needs to reset it."
+msgstr "I-PIN egciniwe ayikwazanga ukufundwa. Umphathi kumele ayisethe kabusha."
+
+#, fuzzy
+msgid "Sign-in is unavailable right now. Try again."
+msgstr "Ukungena akutholakali okwamanje. Zama futhi."
+
+#, fuzzy
+msgid "A PIN can only contain numbers."
+msgstr "I-PIN ingaba nezinombolo kuphela."
+
+#, fuzzy
+msgid "A PIN must be 4 to 12 digits."
+msgstr "I-PIN kumele ibe nezinombolo ezi-4 kuya kwezi-12."
+
+#, fuzzy
+msgid "A password must be 8 to 128 characters."
+msgstr "Iphasiwedi kumele ibe nezinhlamvu ezi-8 kuya kwezi-128."
+
+#, fuzzy
+msgid "Start"
+msgstr "Qala"
+
+#, fuzzy
+msgid "Restart"
+msgstr "Qala kabusha"
+
+#, fuzzy
+msgid "Shut down"
+msgstr "Cisha"
+
+#, fuzzy
+msgid "Settings"
+msgstr "Izilungiselelo"
+
+#, fuzzy
+msgid "Language"
+msgstr "Ulimi"
+
+#, fuzzy
+msgid "Saved. The new language applies from your next sign-in."
+msgstr "Kulondoloziwe. Ulimi olusha luzosebenza kusukela ekungeneni kwakho okulandelayo."

@@ -11,6 +11,8 @@ on:
   pull_request:
     paths:
       - "build/**"
+      - "core/**"
+      - "pc/**"
       - ".github/workflows/pc-image.yml"
   workflow_dispatch:
 
@@ -40,11 +42,30 @@ jobs:
           echo "Disk usage after cleanup:"
           df -h /
 
-      - name: Cache Buildroot source
-        uses: actions/cache@v4
+      # On 2026-12-12 the runner was shut down twice in the middle of the
+      # WPE WebKit compile (disk was only 42% used), the usual sign of the
+      # runner being starved of memory. Extra swap keeps it alive through
+      # the heaviest C++ files.
+      - name: Add swap space
+        run: |
+          free -h
+          nproc
+          sudo swapoff -a || true
+          sudo fallocate -l 12G /protea-swapfile
+          sudo chmod 600 /protea-swapfile
+          sudo mkswap /protea-swapfile
+          sudo swapon /protea-swapfile
+          free -h
+
+      # Buildroot source downloads. Restored and saved as separate steps so
+      # they are kept even when the build fails (actions/cache only saves on
+      # success, so after the old caches expired every run started cold).
+      - name: Restore Buildroot source cache
+        uses: actions/cache/restore@v4
         with:
           path: .cache
-          key: protea-buildroot-2025.02.18
+          key: protea-buildroot-2025.02.18-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: protea-buildroot-2025.02.18
 
       # Compiler cache for the Buildroot build (BR2_CCACHE_DIR=.ccache).
       # Restored from the newest previous run and saved even when this run
@@ -53,7 +74,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: protea-ccache-${{ github.run_id }}
+          key: protea-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: protea-ccache-
 
       - name: Install build dependencies
@@ -63,7 +84,18 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # A cold build (no compiler cache: WebKit from scratch) takes 4-5 h.
+      # On 2026-12-12 the runner died twice (after 3 h 52 min, then after
+      # 2 h 50 min) with nothing saved. So the first pass stops itself at
+      # 125 minutes, both caches are saved while the runner is healthy,
+      # and a second pass resumes the same build (Buildroot skips finished
+      # packages). Even if the second pass dies, the next run starts warm.
       - name: Build Buildroot PC image
+        id: build_first_pass
+        timeout-minutes: 140
+        env:
+          PROTEA_BUILD_TIME_LIMIT: 125m
+        continue-on-error: true
         run: |
           chmod +x build/fetch-buildroot.sh build/build-pc.sh build/prepare-pc-overlay.sh build/qemu/run-console.sh build/validate-pc-image.sh
           ./build/build-pc.sh
@@ -73,7 +105,27 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: protea-ccache-${{ github.run_id }}
+          key: protea-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save Buildroot source cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: protea-buildroot-2025.02.18-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Finish Buildroot PC image (resume)
+        if: steps.build_first_pass.outcome != 'success'
+        run: |
+          df -h /
+          PROTEA_BUILD_RESUME=1 ./build/build-pc.sh
+
+      - name: Save compiler cache after resume
+        if: always() && steps.build_first_pass.outcome != 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: protea-ccache-${{ github.run_id }}-${{ github.run_attempt }}-resumed
 
       - name: Verify expected image artifacts
         run: |
@@ -147,6 +199,9 @@ jobs:
       # ISO can be downloaded and inspected. Missing files are not hidden.
       - name: Upload built images for diagnosis
         if: ${{ always() && steps.build.outcome != 'failure' && (hashFiles('output/pc/images/rootfs.iso9660') != '' || hashFiles('output/pc/images/rootfs.ext2') != '') }}
+        # Storage for private repos is small (it ran out on 2026-12-13):
+        # an upload problem must not fail a build that passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: protea-pc-images-${{ github.run_number }}
@@ -155,11 +210,12 @@ jobs:
             output/pc/images/bzImage
             output/pc/images/rootfs.ext2
           if-no-files-found: warn
-          compression-level: 0
-          retention-days: 14
+          compression-level: 6
+          retention-days: 3
 
       - name: Upload QEMU and ISO diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: protea-boot-diagnostics-${{ github.run_number }}

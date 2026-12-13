@@ -25,3 +25,10 @@ CONFIG_SND=y
 CONFIG_SND_HDA_INTEL=y
 CONFIG_SND_HDA_GENERIC=y
 CONFIG_SND_HDA_CODEC_REALTEK=y
+# Firewall (nftables, see build/pc-overlay/etc/nftables.conf): built in,
+# not modules, so the rules load with no module loading at boot.
+CONFIG_NETFILTER=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_NF_TABLES=y
+CONFIG_NF_TABLES_INET=y
+CONFIG_NFT_CT=y

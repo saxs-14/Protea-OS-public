@@ -1,0 +1,18 @@
+[package]
+name = "protea-auth"
+version = "0.1.0"
+edition = "2021"
+description = "Local sign-in credential storage and verification for Protea OS"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust. Keeps dependency updates compatible with it.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Argon2id password hashing (RustCrypto). 0.5, not 0.6: the image is
+# built with Buildroot's Rust 1.82, and argon2 0.6's dependencies need
+# Rust 1.85 (edition 2024). "std" enables OsRng for random salts.
+argon2 = { version = "0.5", features = ["std"] }

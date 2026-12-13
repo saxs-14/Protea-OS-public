@@ -62,6 +62,7 @@ pub(crate) fn build_files_page(
     let up_button = Button::with_label("Up");
     let home_button = Button::with_label("Home");
     let path_entry = gtk::Entry::new();
+    set_accessible_label(&path_entry, "Folder path");
     path_entry.set_hexpand(true);
     path_entry.set_text(&current_dir.borrow().to_string_lossy());
     nav_row.append(&up_button);
@@ -89,6 +90,7 @@ pub(crate) fn build_files_page(
     }
 
     let search = SearchEntry::new();
+    set_accessible_label(&search, "Search files");
     search.set_placeholder_text(Some("Filter this folder"));
     root.append(&search);
 
@@ -100,6 +102,7 @@ pub(crate) fn build_files_page(
     root.append(&scroller);
 
     let preview = gtk::TextView::new();
+    set_accessible_label(&preview, "File preview");
     preview.set_editable(false);
     preview.set_wrap_mode(gtk::WrapMode::WordChar);
     let preview_scroller = gtk::ScrolledWindow::new();
@@ -116,6 +119,7 @@ pub(crate) fn build_files_page(
 
     let rename_row = Box::new(Orientation::Horizontal, 8);
     let rename_entry = gtk::Entry::new();
+    set_accessible_label(&rename_entry, "New name");
     rename_entry.set_placeholder_text(Some("New name"));
     rename_entry.set_hexpand(true);
     let rename_button = Button::with_label("Rename");
@@ -127,6 +131,7 @@ pub(crate) fn build_files_page(
 
     let move_row = Box::new(Orientation::Horizontal, 8);
     let destination_entry = gtk::Entry::new();
+    set_accessible_label(&destination_entry, "Destination folder");
     destination_entry.set_placeholder_text(Some("Destination folder"));
     destination_entry.set_hexpand(true);
     let copy_button = Button::with_label("Copy to");

@@ -104,6 +104,9 @@ pub(crate) fn build_document_page(
     let bold_button = ToggleButton::with_label("B");
     let italic_button = ToggleButton::with_label("I");
     let underline_button = ToggleButton::with_label("U");
+    set_accessible_label(&bold_button, "Bold");
+    set_accessible_label(&italic_button, "Italic");
+    set_accessible_label(&underline_button, "Underline");
     toolbar.append(&bold_button);
     toolbar.append(&italic_button);
     toolbar.append(&underline_button);
@@ -112,6 +115,7 @@ pub(crate) fn build_document_page(
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_vexpand(true);
     let text_view = gtk::TextView::new();
+    set_accessible_label(&text_view, "Document text");
     text_view.set_wrap_mode(gtk::WrapMode::WordChar);
     let buffer = text_view.buffer();
     let existing = std::fs::read_to_string(&path).unwrap_or_default();

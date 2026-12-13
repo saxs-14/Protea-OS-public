@@ -1,0 +1,150 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: protea-desktop\n"
+"Language: ve\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+# Tshivenḓa - DRAFT. Not yet reviewed by a fluent speaker; every entry is
+# marked fuzzy until it is. See po/README.md.
+
+#, fuzzy
+msgid "Create a PIN to protect this PC."
+msgstr "Itani PIN u tsireledza khomphiyutha iyi."
+
+#, fuzzy
+msgid "Create a password to protect this PC."
+msgstr "Itani phasiwede u tsireledza khomphiyutha iyi."
+
+#, fuzzy
+msgid "New PIN (4-12 digits)"
+msgstr "PIN ntswa (nomboro dza 4 u swika 12)"
+
+#, fuzzy
+msgid "New password (8+ characters)"
+msgstr "Phasiwede ntswa (zwiṱanganyi zwa 8 kana u fhira)"
+
+#, fuzzy
+msgid "Confirm PIN"
+msgstr "Khwaṱhisedzani PIN"
+
+#, fuzzy
+msgid "Confirm password"
+msgstr "Khwaṱhisedzani phasiwede"
+
+#, fuzzy
+msgid "Use a password instead"
+msgstr "Shumisani phasiwede nṱhani hazwo"
+
+#, fuzzy
+msgid "Create PIN and sign in"
+msgstr "Itani PIN nahone ni dzhene"
+
+#, fuzzy
+msgid "Create password and sign in"
+msgstr "Itani phasiwede nahone ni dzhene"
+
+#, fuzzy
+msgid "Sign In"
+msgstr "Dzhenani"
+
+#, fuzzy
+msgid "PIN"
+msgstr "PIN"
+
+#, fuzzy
+msgid "Password"
+msgstr "Phasiwede"
+
+#, fuzzy
+msgid "Enter your PIN to sign in."
+msgstr "Dzhenisani PIN yaṋu u itela u dzhena."
+
+#, fuzzy
+msgid "Enter your password to sign in."
+msgstr "Dzhenisani phasiwede yaṋu u itela u dzhena."
+
+#, fuzzy
+msgid "The two PINs do not match."
+msgstr "PIN mbili a dzi fani."
+
+#, fuzzy
+msgid "The two passwords do not match."
+msgstr "Phasiwede mbili a dzi fani."
+
+#, fuzzy
+msgid "Saving..."
+msgstr "Ri khou vhulunga..."
+
+#, fuzzy
+msgid "Checking..."
+msgstr "Ri khou ṱola..."
+
+#, fuzzy
+msgid "Wrong. The next wrong attempt locks sign-in for a while."
+msgstr "A zwo ngo luga. Lingedzo ḽi tevhelaho ḽi songo lugaho ḽi ḓo hanedza u dzhena lwa tshifhinga."
+
+#, fuzzy
+msgid "Wrong. 1 attempt left before sign-in locks."
+msgstr "A zwo ngo luga. Ho sala lingedzo ḽithihi u dzhena hu sa athu hanedzwa."
+
+#, fuzzy
+msgid "Wrong. {} attempts left before sign-in locks."
+msgstr "A zwo ngo luga. Ho sala malingedzo a {} u dzhena hu sa athu hanedzwa."
+
+#, fuzzy
+msgid "Too many wrong attempts. Try again in {} s."
+msgstr "Malingedzo manzhi a songo lugaho. Lingedzani hafhu nga murahu ha sekonde dza {}."
+
+#, fuzzy
+msgid "You can try again now."
+msgstr "No nga lingedza hafhu zwino."
+
+#, fuzzy
+msgid "No PIN is set yet."
+msgstr "A hu athu u vhewa PIN."
+
+#, fuzzy
+msgid "The saved PIN could not be read. An administrator needs to reset it."
+msgstr "PIN yo vhulungwaho a yo ngo vhalea. Mulanguli u fanela u i vhea hafhu."
+
+#, fuzzy
+msgid "Sign-in is unavailable right now. Try again."
+msgstr "U dzhena a zwi konadzei zwino. Lingedzani hafhu."
+
+#, fuzzy
+msgid "A PIN can only contain numbers."
+msgstr "PIN i nga vha na nomboro fhedzi."
+
+#, fuzzy
+msgid "A PIN must be 4 to 12 digits."
+msgstr "PIN i fanela u vha na nomboro dza 4 u swika 12."
+
+#, fuzzy
+msgid "A password must be 8 to 128 characters."
+msgstr "Phasiwede i fanela u vha na zwiṱanganyi zwa 8 u swika 128."
+
+#, fuzzy
+msgid "Start"
+msgstr "Thoma"
+
+#, fuzzy
+msgid "Restart"
+msgstr "Thoma hafhu"
+
+#, fuzzy
+msgid "Shut down"
+msgstr "Dzima"
+
+#, fuzzy
+msgid "Settings"
+msgstr "Mavhekanyele"
+
+#, fuzzy
+msgid "Language"
+msgstr "Luambo"
+
+#, fuzzy
+msgid "Saved. The new language applies from your next sign-in."
+msgstr "Zwo vhulungwa. Luambo luswa lu ḓo shuma u bva musi ni tshi dzhena hafhu."

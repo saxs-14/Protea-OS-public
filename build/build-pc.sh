@@ -6,7 +6,11 @@ BUILD_DIR="${ROOT}/output/pc"
 BUILDROOT="$("${ROOT}/build/fetch-buildroot.sh")"
 
 mkdir -p "${BUILD_DIR}"
-rm -rf "${BUILD_DIR}/build" "${BUILD_DIR}/host" "${BUILD_DIR}/target"
+# PROTEA_BUILD_RESUME=1 continues an interrupted build in place (CI's
+# second pass); otherwise always start from a clean tree.
+if [ "${PROTEA_BUILD_RESUME:-0}" != "1" ]; then
+  rm -rf "${BUILD_DIR}/build" "${BUILD_DIR}/host" "${BUILD_DIR}/target"
+fi
 "${ROOT}/build/prepare-pc-overlay.sh"
 
 # Pre-vendor Cargo dependencies for offline Buildroot package builds
@@ -24,6 +28,16 @@ replace-with = "vendored-sources"
 [source.vendored-sources]
 directory = "../vendor"
 EOF
+  )
+
+  # The core workspace needs vendoring too since protea-auth (argon2)
+  # joined it: Buildroot builds protea-broker and protea-core-cli with
+  # --offline, and cargo resolves the whole workspace.
+  echo "Vendoring Cargo dependencies for the core workspace..."
+  (
+    cd "${ROOT}/core"
+    mkdir -p .cargo
+    cargo vendor vendor > .cargo/config.toml
   )
 fi
 
@@ -45,6 +59,9 @@ append_config "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE" "y"
 append_config "BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV" "y"
 append_config "BR2_PACKAGE_PROTEA_CORE_CLI" "y"
 append_config "BR2_PACKAGE_PROTEA_DESKTOP" "y"
+append_config "BR2_PACKAGE_PROTEA_BROKER" "y"
+# nft, the firewall tool (rules: build/pc-overlay/etc/nftables.conf).
+append_config "BR2_PACKAGE_NFTABLES" "y"
 append_config "BR2_PACKAGE_LIBGTK4" "y"
 append_config "BR2_PACKAGE_LIBGTK4_WAYLAND" "y"
 append_config "BR2_PACKAGE_WESTON" "y"
@@ -201,6 +218,11 @@ append_config "BR2_TARGET_GRUB2_BUILTIN_MODULES_PC" "\"boot linux iso9660 ext2 f
 append_config "BR2_TARGET_ROOTFS_ISO9660_BOOT_MENU" "\"${ROOT}/build/qemu/grub.cfg\""
 append_config "BR2_ROOTFS_OVERLAY" "\"${ROOT}/build/pc-overlay\""
 append_config "BR2_ROOTFS_USERS_TABLES" "\"${ROOT}/build/protea-users-table.txt\""
+# No root login on any console (threat model #5). Buildroot otherwise
+# ships root with an EMPTY password and a getty on the console. With root
+# login disabled Buildroot writes a locked ("*") root password; init and
+# S99protea still run as root and drop to the protea user with su.
+append_config "BR2_TARGET_ENABLE_ROOT_LOGIN" "n"
 append_config "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES" "\"${ROOT}/build/qemu/protea-linux.fragment\""
 
 make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl" olddefconfig
@@ -218,6 +240,7 @@ df -h / "${BUILD_DIR}" 2>/dev/null || true
     sleep 90
     echo "=== disk snapshot $(date -u +%H:%M:%S) ==="
     df -h / 2>/dev/null
+    free -m 2>/dev/null
     du -sh "${BUILD_DIR}"/build "${BUILD_DIR}"/host "${BUILD_DIR}"/target \
       "${BUILD_DIR}"/images "${ROOT}/.cache" 2>/dev/null
   done
@@ -225,7 +248,16 @@ df -h / "${BUILD_DIR}" 2>/dev/null || true
 DISK_MONITOR_PID=$!
 trap 'kill "${DISK_MONITOR_PID}" 2>/dev/null || true' EXIT
 
-make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+# PROTEA_BUILD_TIME_LIMIT (e.g. 125m) stops the build cleanly after that
+# long. CI uses it so the compiler cache is saved while the runner is
+# still alive; timeout signals the whole process group (make, ninja and
+# compilers), and a later run with PROTEA_BUILD_RESUME=1 carries on.
+if [ -n "${PROTEA_BUILD_TIME_LIMIT:-}" ]; then
+  timeout -s INT -k 5m "${PROTEA_BUILD_TIME_LIMIT}" \
+    make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+else
+  make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl"
+fi
 
 kill "${DISK_MONITOR_PID}" 2>/dev/null || true
 trap - EXIT

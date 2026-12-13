@@ -1,2 +1,3 @@
 source "$BR2_EXTERNAL_PROTEA_PATH/package/protea-core-cli/Config.in"
 source "$BR2_EXTERNAL_PROTEA_PATH/package/protea-desktop/Config.in"
+source "$BR2_EXTERNAL_PROTEA_PATH/package/protea-broker/Config.in"

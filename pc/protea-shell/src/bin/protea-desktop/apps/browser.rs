@@ -23,6 +23,7 @@ pub(crate) fn build_browser_page(
 
     let address_row = Box::new(Orientation::Horizontal, 8);
     let address = gtk::Entry::new();
+    set_accessible_label(&address, "Web address");
     address.set_placeholder_text(Some("Search or enter an address"));
     address.set_hexpand(true);
     let go_button = Button::with_label("Go");

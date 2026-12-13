@@ -92,6 +92,8 @@ pub(crate) fn apply_css() {
         .protea-avatar {{ background-color: #c0453a; border-radius: 48px; color: white; font-weight: 700; font-size: 34px; }}
         .protea-welcome {{ font-size: 15px; font-style: italic; color: #f4e9c1; }}
         .protea-taskbar {{ background-color: rgba(23,18,15,0.78); }}
+        /* Keyboard users must always see where focus is (WCAG 2.4.7). */
+        *:focus-visible {{ outline: 3px solid #f4c430; outline-offset: 2px; }}
         "
     ));
     if let Some(display) = gtk::gdk::Display::default() {

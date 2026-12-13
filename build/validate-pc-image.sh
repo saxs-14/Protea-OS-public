@@ -21,12 +21,26 @@ ok "image formats are recognised"
 
 if command -v debugfs >/dev/null; then
   for path in /usr/bin/protea-core /usr/bin/protea-desktop /etc/init.d/S99protea \
+    /usr/bin/protea-broker /etc/init.d/S50protea-broker \
+    /usr/sbin/nft /etc/nftables.conf /etc/init.d/S35protea-firewall \
     /usr/bin/foot /usr/bin/cog /usr/bin/cogctl /usr/share/protea/browser-home.html; do
     debugfs -R "stat $path" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q 'Inode:' || fail "rootfs.ext2 does not contain $path"
   done
   debugfs -R "cat /etc/passwd" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q '^protea:' || fail "rootfs.ext2 does not contain the unprivileged protea account"
   debugfs -R "cat /etc/init.d/S99protea" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q 'su -s /bin/sh protea' || fail "graphical session is not configured to drop privileges"
+  # Every account must have a locked password field: no empty passwords,
+  # so nobody can log in at a console as root or protea.
+  shadow=$(debugfs -R "cat /etc/shadow" "${IMAGES}/rootfs.ext2" 2>/dev/null)
+  [ -n "$shadow" ] || fail "rootfs.ext2 has no readable /etc/shadow"
+  empty=$(printf "%s\n" "$shadow" | awk -F: '$2 == ""' | cut -d: -f1 | tr "\n" " ")
+  [ -z "$empty" ] || fail "accounts with an empty password: $empty"
+  root_pw=$(printf "%s\n" "$shadow" | awk -F: '$1 == "root" {print $2}')
+  case "$root_pw" in
+    "*"* | "!"*) ;;
+    *) fail "root password is not locked" ;;
+  esac
   ok "core, desktop, boot init and unprivileged session configuration are present in rootfs"
+  ok "root login is locked and no account has an empty password"
 else
   echo "VALIDATION WARNING: debugfs unavailable; rootfs file-presence validation skipped"
 fi

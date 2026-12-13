@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 mod apps;
+mod i18n;
 mod launcher;
+mod lock;
 mod notifications;
 mod state;
 mod system;
@@ -22,7 +24,9 @@ mod theme;
 mod ui;
 
 use apps::*;
+use i18n::*;
 use launcher::*;
+use lock::*;
 use notifications::*;
 use state::*;
 use system::*;
@@ -42,6 +46,9 @@ struct RunningApp {
 type RunningApps = Rc<RefCell<Vec<RunningApp>>>;
 
 const APP_ID: &str = "org.protea.os.desktop";
+
+/// PIN the QEMU boot test creates and signs in with (test mode only).
+const QEMU_TEST_PIN: &str = "246810";
 
 fn main() -> glib::ExitCode {
     // Must happen before any gstreamer:: call (ElementFactory::make would
@@ -179,8 +186,15 @@ fn main() -> glib::ExitCode {
         let (splash, splash_pulse_timer) = build_splash_page();
         stack.add_named(&splash, Some("splash"));
 
-        let (lock_page, sign_in_button) = build_lock_page(&state);
-        stack.add_named(&lock_page, Some("lock"));
+        let on_signed_in: Rc<dyn Fn()> = {
+            let stack = stack.clone();
+            Rc::new(move || {
+                stack.set_visible_child_name("shell");
+                eprintln!("PROTEA_DESKTOP_SIGNED_IN");
+            })
+        };
+        let lock = build_lock_page(&state, on_signed_in);
+        stack.add_named(&lock.page, Some("lock"));
 
         let shell_page = build_shell_page(app, &state);
         stack.add_named(&shell_page, Some("shell"));
@@ -201,22 +215,16 @@ fn main() -> glib::ExitCode {
             // repeatedly invalidating a hidden widget is a much better fit
             // for "content-independent, timing-dependent" than anything
             // content-related tried before.
+            let focus_lock = lock.focus.clone();
             let splash_pulse_timer = std::cell::RefCell::new(Some(splash_pulse_timer));
             glib::timeout_add_local(std::time::Duration::from_millis(2200), move || {
                 stack.set_visible_child_name("lock");
                 eprintln!("PROTEA_DESKTOP_LOCK_READY");
+                focus_lock();
                 if let Some(timer) = splash_pulse_timer.borrow_mut().take() {
                     timer.remove();
                 }
                 glib::ControlFlow::Break
-            });
-        }
-
-        {
-            let stack = stack.clone();
-            sign_in_button.connect_clicked(move |_| {
-                stack.set_visible_child_name("shell");
-                eprintln!("PROTEA_DESKTOP_SIGNED_IN");
             });
         }
 
@@ -225,16 +233,25 @@ fn main() -> glib::ExitCode {
             .unwrap_or(false)
         {
             eprintln!("PROTEA_DESKTOP_TEST_MODE");
+            // After sign-in: check that a wrong PIN is refused and the right
+            // one accepted, through the real credential file.
+            glib::timeout_add_seconds_local(10, || {
+                run_pin_self_test(QEMU_TEST_PIN);
+                run_broker_self_test();
+                glib::ControlFlow::Break
+            });
             // A few seconds after the scripted sign-in: start the real
             // terminal and browser and report whether they stay up.
             glib::timeout_add_seconds_local(16, || {
                 run_external_app_self_test();
                 glib::ControlFlow::Break
             });
-            let sign_in_button = sign_in_button.clone();
+            // Signs in with a fixed test PIN: creates it on a fresh image,
+            // enters it when the image already has one.
+            let test_sign_in = lock.test_sign_in.clone();
             glib::timeout_add_seconds_local(3, move || {
                 eprintln!("PROTEA_DESKTOP_TEST_SIGN_IN_ACTIVATING");
-                sign_in_button.emit_clicked();
+                test_sign_in(QEMU_TEST_PIN);
                 glib::ControlFlow::Break
             });
 

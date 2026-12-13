@@ -179,6 +179,7 @@ pub(crate) fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'stat
     let prev_button = Button::with_label("Previous Page");
     let next_button = Button::with_label("Next Page");
     let page_entry = gtk::Entry::new();
+    set_accessible_label(&page_entry, "Page number");
     page_entry.set_placeholder_text(Some("Page"));
     page_entry.set_width_chars(5);
     let go_button = Button::with_label("Go");
@@ -194,6 +195,7 @@ pub(crate) fn build_pdf_viewer_page(back_label: &str, on_back: impl Fn() + 'stat
 
     let find_row = Box::new(Orientation::Horizontal, 8);
     let find_entry = gtk::Entry::new();
+    set_accessible_label(&find_entry, "Find in document");
     find_entry.set_placeholder_text(Some("Find text in this document"));
     find_entry.set_hexpand(true);
     let find_button = Button::with_label("Find Next");
