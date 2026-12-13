@@ -34,3 +34,14 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - working-directory: pc
         run: cargo test --workspace
+
+  # Release gate: known vulnerabilities, copyleft licences, unknown
+  # sources. Policy: pc/deny.toml.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: pc/Cargo.toml
+          command: check advisories licenses bans sources

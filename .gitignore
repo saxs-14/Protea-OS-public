@@ -26,3 +26,7 @@ android/**/build/
 .cache/
 .ccache/
 __pycache__/
+
+# Release outputs (tools/release.sh) and signing keys never go in git.
+release/
+*.secret

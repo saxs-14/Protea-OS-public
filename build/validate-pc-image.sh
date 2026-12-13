@@ -25,6 +25,8 @@ if command -v debugfs >/dev/null; then
     /usr/bin/protea-authd /etc/init.d/S45protea-authd \
     /usr/bin/protea-moded /etc/init.d/S48protea-moded \
     /usr/share/protea/modes/desktop.toml /usr/share/protea/modes/gaming.toml \
+    /usr/bin/protea-update /etc/init.d/S95protea-confirm /etc/rauc/system.conf \
+    /usr/sbin/protea-install /usr/share/protea/install/grub.cfg /boot/bzImage \
     /usr/sbin/nft /etc/nftables.conf /etc/init.d/S35protea-firewall \
     /usr/bin/foot /usr/bin/cog /usr/bin/cogctl /usr/share/protea/browser-home.html; do
     debugfs -R "stat $path" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q 'Inode:' || fail "rootfs.ext2 does not contain $path"

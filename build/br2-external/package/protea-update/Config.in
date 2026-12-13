@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PROTEA_UPDATE
+    bool "protea-update"
+    depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+    select BR2_PACKAGE_HOST_RUSTC
+    help
+      Protea updates: checks the signed update feed, verifies
+      downloaded bundles, lays out the disk for the installer and
+      confirms a healthy boot of a new system slot.

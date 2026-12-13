@@ -62,6 +62,17 @@ append_config "BR2_PACKAGE_PROTEA_DESKTOP" "y"
 append_config "BR2_PACKAGE_PROTEA_BROKER" "y"
 append_config "BR2_PACKAGE_PROTEA_AUTHD" "y"
 append_config "BR2_PACKAGE_PROTEA_MODED" "y"
+append_config "BR2_PACKAGE_PROTEA_UPDATE" "y"
+# A/B updates and the disk installer (build/PC-UPDATES.md): RAUC writes
+# update bundles into the idle system slot; sfdisk, mkfs.ext4 and
+# grub-editenv are what protea-install and the boot counter use.
+append_config "BR2_PACKAGE_RAUC" "y"
+append_config "BR2_PACKAGE_UTIL_LINUX" "y"
+append_config "BR2_PACKAGE_UTIL_LINUX_FDISKS" "y"
+append_config "BR2_PACKAGE_E2FSPROGS" "y"
+append_config "BR2_PACKAGE_GRUB2_TOOLS" "y"
+# protea-install copies the running system to disk, kernel included.
+append_config "BR2_LINUX_KERNEL_INSTALL_TARGET" "y"
 # nft, the firewall tool (rules: build/pc-overlay/etc/nftables.conf).
 append_config "BR2_PACKAGE_NFTABLES" "y"
 append_config "BR2_PACKAGE_LIBGTK4" "y"

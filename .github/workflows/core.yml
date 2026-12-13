@@ -29,3 +29,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: State file checks (create, migrate, fallback, recovery)
         run: ../tests/state-cli-checks.sh
+
+  # Release gate: known vulnerabilities (RustSec), copyleft licences,
+  # unknown sources. Policy: core/deny.toml.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: core/Cargo.toml
+          command: check advisories licenses bans sources

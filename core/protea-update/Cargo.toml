@@ -1,0 +1,24 @@
+[package]
+name = "protea-update"
+version = "0.1.0"
+edition = "2021"
+description = "Protea updates: A/B slot state, signed bundle manifests, version rules"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "protea-update"
+path = "src/main.rs"
+
+[dependencies]
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }

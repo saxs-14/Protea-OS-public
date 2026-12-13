@@ -1,0 +1,23 @@
+#!/bin/sh
+# Confirms a healthy start of an installed system slot, so the boot menu
+# keeps choosing it (see /boot/shared/grub/grub.cfg). "Healthy" means the
+# Protea services this boot depends on are up. The live/installer ISO has
+# no slots (no rauc.slot= on the kernel command line) and skips this.
+case "$1" in
+  start)
+    grep -qw 'rauc.slot=[AB]' /proc/cmdline || exit 0
+    for socket in /run/protea/mode.sock /run/protea/broker.sock; do
+      if [ ! -S "$socket" ]; then
+        echo "PROTEA_CONFIRM_SKIPPED $socket missing; this slot stays unconfirmed"
+        exit 0
+      fi
+    done
+    if /usr/bin/protea-update mark-good; then
+      echo "PROTEA_CONFIRM_OK"
+    else
+      echo "PROTEA_CONFIRM_FAILED"
+    fi
+    ;;
+  stop|restart|reload) ;;
+  *) echo "Usage: $0 {start}"; exit 1 ;;
+esac
