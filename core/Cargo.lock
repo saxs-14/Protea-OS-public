@@ -474,6 +474,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "protea-iot"
+version = "0.1.0"
+
+[[package]]
 name = "protea-moded"
 version = "0.1.0"
 dependencies = [
