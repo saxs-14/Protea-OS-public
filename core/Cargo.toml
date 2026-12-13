@@ -7,5 +7,6 @@ members = [
     "protea-core-cli",
     "protea-moded",
     "protea-store",
+    "protea-sync",
     "protea-update",
 ]

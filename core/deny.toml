@@ -9,6 +9,17 @@ all-features = true
 # Known vulnerabilities (RustSec) fail the build; so do crates whose
 # maintainers have withdrawn (yanked) a version we lock.
 yanked = "deny"
+ignore = [
+    # curve25519-dalek AVX-512 backend bug: 4.x only uses that backend when
+    # built with nightly Rust. Protea builds with stable (1.82), so the
+    # affected code is never compiled in. Re-check if the toolchain changes.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; Protea builds with stable Rust" },
+    # Bundled SQLite < 3.54 (CVE-2026-119375). The fix needs rusqlite 0.41
+    # and Rust 1.89; the PC image builds with Rust 1.82. Mitigated by
+    # protea_store::check_private (only owner-written files are opened).
+    # Upgrade rusqlite when Buildroot moves to Rust 1.89 or later.
+    { id = "RUSTSEC-2026-0459", reason = "needs Rust 1.89; mitigated by protea_store::check_private" },
+]
 
 [licenses]
 allow = [

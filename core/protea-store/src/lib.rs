@@ -81,6 +81,54 @@ pub struct Store {
     conn: Connection,
 }
 
+/// Refuses a database that someone other than its owner could have
+/// written. The folder and every existing file of the database (`.db`,
+/// `-wal`, `-shm`) must belong to the folder's owner and must not be
+/// writable by group or others.
+///
+/// This is the mitigation for CVE-2026-119375 (RUSTSEC-2026-0459): the
+/// bundled SQLite before 3.54 can leak memory when it opens a database
+/// together with a crafted `-wal` file. The fix ships in rusqlite 0.41,
+/// which needs Rust 1.89; the PC image builds with Rust 1.82 until
+/// Buildroot updates. The attack needs files written by a less trusted
+/// party, which this check rules out.
+#[cfg(unix)]
+pub fn check_private(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dir_meta = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let owner = dir_meta.uid();
+    if dir_meta.mode() & 0o022 != 0 {
+        return Err(format!("{} is writable by other users", dir.display()));
+    }
+    let name = path.as_os_str().to_string_lossy();
+    for file in [
+        name.to_string(),
+        format!("{name}-wal"),
+        format!("{name}-shm"),
+    ] {
+        match std::fs::symlink_metadata(&file) {
+            Ok(meta) => {
+                if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o022 != 0 {
+                    return Err(format!("{file} is not a private file of its owner"));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{file}: {e}")),
+        }
+    }
+    Ok(())
+}
+
+/// Non-Unix development builds have no owner/mode bits to check.
+#[cfg(not(unix))]
+pub fn check_private(_path: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// Turns what a person typed into a safe FTS5 query: each word becomes a
 /// quoted prefix term, so `bey hal` finds "Beyoncé – Halo" and characters
 /// with meaning in FTS5 syntax (`"`, `*`, `:`, `-`, `NEAR`) are just text.
@@ -100,6 +148,7 @@ pub fn fts_query(input: &str) -> Option<String> {
 impl Store {
     /// Opens (creating if needed) and migrates the database.
     pub fn open(path: &Path) -> Result<Self, Error> {
+        check_private(path).map_err(Error::InvalidParameterName)?;
         Self::setup(Connection::open(path)?)
     }
 
@@ -300,6 +349,39 @@ impl Store {
 mod tests {
     use super::*;
 
+    /// A fresh folder only this user can write (like ~/.local/share/protea).
+    fn private_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("protea-store-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_files_others_could_have_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = private_dir("shared");
+        let path = dir.join("protea.db");
+        drop(Store::open(&path).unwrap());
+        // A -wal file the group could write is refused.
+        let wal = dir.join("protea.db-wal");
+        std::fs::write(&wal, b"").unwrap();
+        std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o664)).unwrap();
+        assert!(Store::open(&path).is_err());
+        std::fs::remove_file(&wal).unwrap();
+        assert!(Store::open(&path).is_ok());
+        // So is a folder others can write to.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(Store::open(&path).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn track(id: &str, title: &str, artist: &str, album: Option<&str>) -> AudioTrack {
         let mut t = AudioTrack::new(
             id,
@@ -323,7 +405,7 @@ mod tests {
 
     #[test]
     fn upgrades_an_old_database_and_keeps_its_data() {
-        let path = std::env::temp_dir().join(format!("protea-store-{}.db", std::process::id()));
+        let path = private_dir("upgrade").join("protea.db");
         let _ = std::fs::remove_file(&path);
         {
             // Build a version-1 database by hand, as an older Protea would.
@@ -348,8 +430,7 @@ mod tests {
 
     #[test]
     fn refuses_a_database_from_the_future() {
-        let path =
-            std::env::temp_dir().join(format!("protea-store-future-{}.db", std::process::id()));
+        let path = private_dir("future").join("protea.db");
         let _ = std::fs::remove_file(&path);
         {
             let conn = Connection::open(&path).unwrap();
