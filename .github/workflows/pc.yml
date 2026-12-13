@@ -23,6 +23,13 @@ jobs:
         run: cargo fmt --all -- --check
       - working-directory: pc
         run: cargo check --workspace
+      # The PC image is built with Buildroot 2025.02's Rust (1.82), so the
+      # code and every locked dependency must also build with it.
+      - name: Check with Rust 1.82 (the image's compiler)
+        working-directory: pc
+        run: |
+          rustup toolchain install 1.82 --profile minimal
+          cargo +1.82 check --workspace --locked
       - working-directory: pc
         run: cargo clippy --workspace --all-targets -- -D warnings
       - working-directory: pc

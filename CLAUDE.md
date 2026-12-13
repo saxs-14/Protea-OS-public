@@ -20,6 +20,7 @@ CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all`
 ## Security
 - `docs/THREAT-MODEL.md` lists threats by component; update it when anything gains a privilege, file, socket or listener.
 - `protea-core` stays std-only. Crates with external dependencies (e.g. `protea-auth` → `argon2`) live in their own workspace member.
+- The PC image builds Rust with Buildroot 2025.02's Rust 1.82: every dependency must support it (no edition 2024). Update lockfiles with `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update ...`; core.yml and pc.yml check with `cargo +1.82`.
 - `protea-broker` runs as root: keep it std-only and its request list minimal. New privileged actions go there, never into the shell.
 - User-facing shell text goes through `tr()` with an entry in `pc/protea-shell/po/*.po` (see its README).
 

@@ -23,7 +23,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use argon2::password_hash::Error as HashError;
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{Error as HashError, PasswordHash, SaltString};
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
 
 /// Wrong attempts allowed before the first lock-out.
@@ -226,10 +227,11 @@ impl CredentialStore {
     /// not check the old secret.
     pub fn set(&self, kind: CredentialKind, secret: &str) -> Result<(), AuthError> {
         validate(kind, secret).map_err(AuthError::Policy)?;
+        let salt = SaltString::generate(&mut OsRng);
         let phc = self
             .cost
             .hasher()?
-            .hash_password(secret.as_bytes())
+            .hash_password(secret.as_bytes(), &salt)
             .map_err(|e| AuthError::Hash(e.to_string()))?
             .to_string();
         self.save(&Record {
@@ -249,12 +251,9 @@ impl CredentialStore {
             return Ok(Verification::LockedOut { retry_after_secs });
         }
 
-        let verifier = Argon2::default();
-        match <Argon2 as PasswordVerifier<str>>::verify_password(
-            &verifier,
-            secret.as_bytes(),
-            &record.phc,
-        ) {
+        let parsed = PasswordHash::new(&record.phc)
+            .map_err(|e| AuthError::Corrupt(format!("stored hash unusable: {e}")))?;
+        match Argon2::default().verify_password(secret.as_bytes(), &parsed) {
             Ok(()) => {
                 if record.failed != 0 || record.locked_until != 0 {
                     record.failed = 0;
@@ -263,7 +262,7 @@ impl CredentialStore {
                 }
                 Ok(Verification::Accepted)
             }
-            Err(HashError::PasswordInvalid) => {
+            Err(HashError::Password) => {
                 record.failed = record.failed.saturating_add(1);
                 let result = match lockout_secs(record.failed) {
                     Some(secs) => {

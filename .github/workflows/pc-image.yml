@@ -11,6 +11,8 @@ on:
   pull_request:
     paths:
       - "build/**"
+      - "core/**"
+      - "pc/**"
       - ".github/workflows/pc-image.yml"
   workflow_dispatch:
 
