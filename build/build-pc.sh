@@ -43,6 +43,7 @@ fi
 
 make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl" qemu_x86_64_defconfig
 
+REQUESTED_CONFIG=()
 append_config() {
   local key="$1"
   local value="$2"
@@ -51,6 +52,7 @@ append_config() {
   # value we are requesting here.
   sed -i -E "/^${key}=|^# ${key} is not set\$/d" "${BUILD_DIR}/.config"
   echo "${key}=${value}" >> "${BUILD_DIR}/.config"
+  REQUESTED_CONFIG+=("${key}=${value}")
 }
 
 append_config "BR2_TOOLCHAIN_EXTERNAL" "y"
@@ -68,9 +70,11 @@ append_config "BR2_PACKAGE_PROTEA_UPDATE" "y"
 # grub-editenv are what protea-install and the boot counter use.
 append_config "BR2_PACKAGE_RAUC" "y"
 append_config "BR2_PACKAGE_UTIL_LINUX" "y"
-append_config "BR2_PACKAGE_UTIL_LINUX_FDISKS" "y"
+# "basic set": fdisk, sfdisk, mkfs, lsblk, blkid and friends.
+append_config "BR2_PACKAGE_UTIL_LINUX_BINARIES" "y"
 append_config "BR2_PACKAGE_E2FSPROGS" "y"
-append_config "BR2_PACKAGE_GRUB2_TOOLS" "y"
+# grub-install and grub-editenv on the target (boot/grub2/Config.in).
+append_config "BR2_TARGET_GRUB2_INSTALL_TOOLS" "y"
 # protea-install copies the running system to disk, kernel included.
 append_config "BR2_LINUX_KERNEL_INSTALL_TARGET" "y"
 # nft, the firewall tool (rules: build/pc-overlay/etc/nftables.conf).
@@ -239,6 +243,19 @@ append_config "BR2_TARGET_ENABLE_ROOT_LOGIN" "n"
 append_config "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES" "\"${ROOT}/build/qemu/protea-linux.fragment\""
 
 make -C "${BUILDROOT}" BR2_EXTERNAL="${ROOT}/build/br2-external" O="${BUILD_DIR}" BR2_DL_DIR="${ROOT}/.cache/dl" olddefconfig
+
+# Kconfig silently drops a symbol that does not exist or whose
+# dependencies are not met; that has cost whole multi-hour builds before.
+# Fail now, minutes in, naming every request that did not survive.
+dropped=()
+for line in "${REQUESTED_CONFIG[@]}"; do
+  grep -qxF -- "$line" "${BUILD_DIR}/.config" || dropped+=("$line")
+done
+if ((${#dropped[@]})); then
+  printf "CONFIG DROPPED by olddefconfig: %s\n" "${dropped[@]}" >&2
+  exit 1
+fi
+echo "All ${#REQUESTED_CONFIG[@]} requested config options kept."
 
 echo "Disk usage before full build:"
 df -h / "${BUILD_DIR}" 2>/dev/null || true

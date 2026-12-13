@@ -44,6 +44,18 @@ if command -v debugfs >/dev/null; then
     "*"* | "!"*) ;;
     *) fail "root password is not locked" ;;
   esac
+  # Tools protea-install and the A/B updates need; their install directory
+  # differs between packages, so look in each.
+  for tool in sfdisk mkfs.ext4 grub-install grub-editenv rauc; do
+    found=no
+    for dir in /sbin /usr/sbin /bin /usr/bin; do
+      if debugfs -R "stat $dir/$tool" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q "Inode:"; then
+        found=yes
+        break
+      fi
+    done
+    [ "$found" = yes ] || fail "rootfs.ext2 does not contain $tool (needed by protea-install and updates)"
+  done
   ok "core, desktop, boot init and unprivileged session configuration are present in rootfs"
   ok "root login is locked and no account has an empty password"
 else
