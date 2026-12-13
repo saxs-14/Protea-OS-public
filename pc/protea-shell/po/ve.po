@@ -172,3 +172,27 @@ msgstr "U dzhena haṋu ho shandukiswa."
 #, fuzzy
 msgid "That is not your current PIN or password."
 msgstr "Iyi a si PIN kana phasiwede yaṋu ya zwino."
+
+#, fuzzy
+msgid "Could not switch to {} mode ({}). Nothing was changed."
+msgstr "A zwo ngo konadzea u shandukela kha mode ya {} ({}). A huna zwo shandukaho."
+
+#, fuzzy
+msgid "Switched to {} mode"
+msgstr "Zwo shandukela kha mode ya {}"
+
+#, fuzzy
+msgid "Mode: open the mode switcher (Super+M)"
+msgstr "Mode: vulani tshishanduki tsha dimode (Super+M)"
+
+#, fuzzy
+msgid "Switch mode (Super+M)"
+msgstr "Shandukani mode (Super+M)"
+
+#, fuzzy
+msgid "Switch mode"
+msgstr "Shandukani mode"
+
+#, fuzzy
+msgid "Undo: back to {}"
+msgstr "Vhuyedzani: humelani kha {}"

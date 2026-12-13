@@ -1,0 +1,9 @@
+# Protea Gaming mode. Override any line in /etc/protea/modes/gaming.toml.
+mode = "gaming"
+power = "performance"
+cpu_governor = "performance"
+swappiness = 10
+notifications = "critical"
+background_sync = "paused"
+motion = "reduced"
+accent = "#e0218a"

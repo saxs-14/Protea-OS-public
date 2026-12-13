@@ -18,6 +18,8 @@
 //! Replies: `ok` or `ok <detail>`, or `error <message>`.
 
 use std::fmt;
+// Write is only used by the Unix client.
+#[cfg_attr(not(unix), allow(unused_imports))]
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::time::Duration;

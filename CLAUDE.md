@@ -1,6 +1,6 @@
 # Protea OS — agent notes
 
-Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli + protea-auth + protea-broker; `pc/` GTK4 shell), Android launcher (Gradle, API 36), Buildroot PC image. No Node.js — do not introduce JS tooling.
+Cross-device OS. Rust cargo workspaces (`core/` protea-core + protea-core-cli + protea-auth + protea-broker + protea-moded; `pc/` GTK4 shell), Android launcher (Gradle, API 36), Buildroot PC image. No Node.js — do not introduce JS tooling.
 
 ## Layout
 - `core/` shared Rust contracts/services · `pc/` GTK4 shell · `phone/launcher` Android launcher (+ AOSP docs)
@@ -23,6 +23,7 @@ CI fails on formatting drift and on any Clippy warning — run `cargo fmt --all`
 - The PC image builds Rust with Buildroot 2025.02's Rust 1.82: every dependency must support it (no edition 2024). Update lockfiles with `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update ...`; core.yml and pc.yml check with `cargo +1.82`.
 - `protea-broker` runs as root: keep it std-only and its request list minimal. New privileged actions go there, never into the shell.
 - `protea-authd` (binary in `protea-auth`) runs as root and owns the sign-in credential; the shell only uses `protea_auth::service::Credentials`, never the file directly.
+- `protea-moded` runs as root and owns the current mode: the shell switches modes only through it (`protea_moded::send`). Mode files hold values, never commands; new mode settings must be validated in `protea_core::modes` and applied with a snapshot and roll-back in the engine.
 - User-facing shell text goes through `tr()` with an entry in `pc/protea-shell/po/*.po` (see its README).
 
 ## Status and licence

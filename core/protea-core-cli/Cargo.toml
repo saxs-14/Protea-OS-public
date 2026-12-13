@@ -11,3 +11,4 @@ path = "src/main.rs"
 
 [dependencies]
 protea-core = { path = "../protea-core" }
+protea-moded = { path = "../protea-moded" }

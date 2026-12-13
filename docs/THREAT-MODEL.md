@@ -29,7 +29,7 @@
  [network] ──> udhcpc (root, DHCP client only) — no listening services are configured
 ```
 
-Every app runs as the same `protea` user with the shell's full rights; there is no sandbox yet. Privileged actions go through `protea-broker` and sign-in through `protea-authd`, both root services on Unix sockets that only the `protea` group can open.
+Every app runs as the same `protea` user with the shell's full rights; there is no sandbox yet. Privileged actions go through `protea-broker`, sign-in through `protea-authd` and mode switches through `protea-moded`, all root services on Unix sockets that only the `protea` group can open.
 
 ## Threats by component (STRIDE)
 
@@ -51,7 +51,8 @@ S = spoofing, T = tampering, R = repudiation, I = information disclosure, D = de
 | 12 | Network | E | A future service listens on the network | **Mitigated (Phase 1)**: nftables drops all unsolicited inbound traffic (allows replies, ping, DHCP) | nftables default-deny inbound before any listener is added (1) |
 | 13 | State file | T, D | Corrupt or newer-format file wipes identity and settings | **Fixed in Phase 0** — kept as `.unreadable` | — |
 | 14 | Updates | T | No update channel yet, so no signed updates; a future unsigned one could be hijacked | Not applicable yet | Signed A/B updates with RAUC (5) |
-| 15 | Logs | R | No record of sign-in attempts or privileged actions | **Partly (Phase 1)**: every broker request and its result go to `/var/log/protea-broker.log` (root-owned). `protea-authd` logs each sign-in request and its result (never the secret) to `/var/log/protea-authd.log` | Broker and auth log failures and privileged actions to a root-owned log (1) |
+| 15 | Logs | R | No record of sign-in attempts or privileged actions | **Partly (Phase 1)**: every broker request and its result go to `/var/log/protea-broker.log` (root-owned). `protea-authd` logs each sign-in request and its result (never the secret) to `/var/log/protea-authd.log`. `protea-moded` logs every mode request and its result to `/var/log/protea-moded.log` | Broker and auth log failures and privileged actions to a root-owned log (1) |
+| 16 | Mode engine (`protea-moded`) | E, T, D | A program running as the desktop user switches modes to change system settings, or a crafted mode file runs something as root | **Mitigated (Phase 2)**: the service (root, std-only) accepts only `get`, `list` and `set <mode>` for the four built-in modes over `/run/protea/mode.sock` (root:protea, 0660). It writes only three settings: the power profile (via `powerprofilesctl` or the ACPI platform profile), the CPU governor (only a name the kernel lists as available) and `vm.swappiness` (0-100). Mode files (`/usr/share/protea/modes`, overridden by root-only `/etc/protea/modes`) hold values, never commands, and a file that does not parse is ignored. Every switch is snapshotted and rolled back on failure. The forced-failure request needs `--allow-fault-injection`, which only the QEMU test image passes. A desktop program can still switch between the four modes; each is a normal, safe state | Mode service with a fixed request list (2) |
 
 ## Phase 1 commitments
 
@@ -65,6 +66,10 @@ Phase 1 closes or reduces threats 1, 2, 3, 4, 5, 7, 12 and 15:
 - [x] `protea-authd`: root sign-in service holding the credential out of the desktop user's reach (threat 4). Settings can change the PIN or password with the current one.
 
 Known limit: any program running as the desktop user can ask `protea-authd` to verify guesses. The lock-out (5 free attempts, then 30 s doubling to 15 minutes) bounds that to a handful of guesses per hour. A forgotten PIN can only be reset by root deleting the credential file.
+
+## Phase 2 commitments
+
+- [x] `protea-moded`: root mode engine with a fixed request list, values-only mode files and roll-back on failure (threat 16); every request logged.
 
 Threats 6, 8, 9 and 10 need the broker, the new compositor or sandboxing and stay open until Phases 3 and 5.
 

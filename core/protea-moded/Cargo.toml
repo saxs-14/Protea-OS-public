@@ -1,0 +1,19 @@
+[package]
+name = "protea-moded"
+version = "0.1.0"
+edition = "2021"
+description = "Protea mode engine: applies mode profiles with snapshot, health check and rollback"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "protea-moded"
+path = "src/main.rs"
+
+[dependencies]
+protea-core = { path = "../protea-core" }

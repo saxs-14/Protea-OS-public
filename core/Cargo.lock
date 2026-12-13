@@ -132,6 +132,14 @@ name = "protea-core-cli"
 version = "0.1.0"
 dependencies = [
  "protea-core",
+ "protea-moded",
+]
+
+[[package]]
+name = "protea-moded"
+version = "0.1.0"
+dependencies = [
+ "protea-core",
 ]
 
 [[package]]

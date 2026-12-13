@@ -178,9 +178,8 @@ pub(crate) fn build_splash_page() -> (Box, glib::SourceId) {
 pub(crate) fn build_desktop_page(
     app_stack: &Stack,
     state: &ProteaState,
-    tray_mode: &Label,
     show_toast: Rc<dyn Fn(&str)>,
-) -> (Box, Button) {
+) -> (Box, Button, Rc<ModeControls>) {
     let content = Box::new(Orientation::Vertical, 18);
     content.set_vexpand(true);
     content.set_margin_top(32);
@@ -210,23 +209,11 @@ pub(crate) fn build_desktop_page(
     let start = Button::with_label(&tr("Start"));
     start.add_css_class("suggested-action");
 
-    let desktop_mode = ToggleButton::with_label("Desktop");
-    desktop_mode.set_active(state.mode == ProteaMode::Desktop);
-    let office = ToggleButton::with_label("Office");
-    office.set_active(state.mode == ProteaMode::Office);
-    let gaming = ToggleButton::with_label("Gaming");
-    gaming.set_active(state.mode == ProteaMode::Gaming);
-    let dev = ToggleButton::with_label("Dev");
-    dev.set_active(state.mode == ProteaMode::Dev);
-    office.set_group(Some(&desktop_mode));
-    gaming.set_group(Some(&desktop_mode));
-    dev.set_group(Some(&desktop_mode));
-
+    let controls = ModeControls::new(initial_mode(state));
     let modes = Box::new(Orientation::Horizontal, 8);
-    modes.append(&desktop_mode);
-    modes.append(&office);
-    modes.append(&gaming);
-    modes.append(&dev);
+    for button in controls.buttons() {
+        modes.append(button);
+    }
 
     let identity = Label::new(Some(
         &state
@@ -244,7 +231,7 @@ pub(crate) fn build_desktop_page(
     let separator = Separator::new(Orientation::Horizontal);
 
     // Only meaningful in Dev mode - visibility is toggled alongside the
-    // mode buttons in wire_mode_button, not left as a permanent fixture.
+    // mode buttons (see connect_switched below), not left as a permanent fixture.
     let dev_panel = Box::new(Orientation::Vertical, 4);
     dev_panel.set_visible(state.mode == ProteaMode::Dev);
     let dev_title = Label::new(Some("Developer diagnostics"));
@@ -312,87 +299,25 @@ pub(crate) fn build_desktop_page(
         request_power_action("poweroff");
     });
 
-    wire_mode_button(
-        &desktop_mode,
-        ProteaMode::Desktop,
-        &status,
-        tray_mode,
-        &dev_panel,
-        &office_panel,
-        show_toast.clone(),
-    );
-    wire_mode_button(
-        &office,
-        ProteaMode::Office,
-        &status,
-        tray_mode,
-        &dev_panel,
-        &office_panel,
-        show_toast.clone(),
-    );
-    wire_mode_button(
-        &gaming,
-        ProteaMode::Gaming,
-        &status,
-        tray_mode,
-        &dev_panel,
-        &office_panel,
-        show_toast.clone(),
-    );
-    wire_mode_button(
-        &dev,
-        ProteaMode::Dev,
-        &status,
-        tray_mode,
-        &dev_panel,
-        &office_panel,
-        show_toast,
-    );
-
-    apply_mode_policy(state.mode);
-
-    (content, start)
-}
-
-/// Wires one mode's ToggleButton to switch Protea's active ProteaMode:
-/// saves it, re-applies the matching power profile, and refreshes every
-/// place the current mode is shown (the desktop status line, the
-/// taskbar's tray label, and the Dev/Office-only panels).
-pub(crate) fn wire_mode_button(
-    button: &ToggleButton,
-    mode: ProteaMode,
-    status: &Label,
-    tray_mode: &Label,
-    dev_panel: &Box,
-    office_panel: &Box,
-    show_toast: Rc<dyn Fn(&str)>,
-) {
-    let store = StateStore::new(state_path());
-    let status = status.clone();
-    let tray_mode = tray_mode.clone();
-    let dev_panel = dev_panel.clone();
-    let office_panel = office_panel.clone();
-    button.connect_toggled(move |button| {
-        if button.is_active() {
-            let mut current = load_or_initialize(&store);
-            current.set_mode(mode);
-            let _ = store.save(&current);
-            apply_mode_policy(current.mode);
+    {
+        let status = status.clone();
+        let dev_panel = dev_panel.clone();
+        let office_panel = office_panel.clone();
+        controls.connect_switched(move |mode| {
+            let current = load_or_initialize(&StateStore::new(state_path()));
             status.set_text(&format!(
                 "Device: {:?}  •  Tier: {:?}  •  RAM: {} MB  •  Storage: {} MB  •  GPU: {}  •  Battery: {}  •  Mode: {:?}",
                 current.device.class, current.device.tier, current.device.memory_mb, current.device.storage_mb,
                 if current.device.has_gpu { "yes" } else { "no" },
-                if current.device.has_battery { "yes" } else { "no" }, current.mode
+                if current.device.has_battery { "yes" } else { "no" }, mode
             ));
-            tray_mode.set_text(&format!("{:?}", current.mode));
-            dev_panel.set_visible(current.mode == ProteaMode::Dev);
-            office_panel.set_visible(current.mode == ProteaMode::Office);
-            // The policy check uses the NEW mode (just saved above), so
-            // switching INTO Gaming/Dev never announces itself - only
-            // switching OUT of them (into Desktop/Office) does.
-            toast_if_allowed(&*show_toast, &format!("Switched to {:?} mode", current.mode));
-        }
-    });
+            dev_panel.set_visible(mode == ProteaMode::Dev);
+            office_panel.set_visible(mode == ProteaMode::Office);
+        });
+    }
+    controls.wire(show_toast);
+
+    (content, start, controls)
 }
 
 /// The persistent, Windows-like shell shown after sign-in: an inner Stack
@@ -479,12 +404,9 @@ pub(crate) fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::O
     app_stack.set_transition_type(StackTransitionType::Crossfade);
     app_stack.set_transition_duration(250);
 
-    // Built now (not where it's placed in the tray below) so
-    // build_desktop_page can wire the mode buttons to keep it live.
-    let tray_mode = Label::new(Some(&format!("{:?}", state.mode)));
-
-    let (desktop_page, desktop_start_button) =
-        build_desktop_page(&app_stack, state, &tray_mode, show_toast.clone());
+    let (desktop_page, desktop_start_button, mode_controls) =
+        build_desktop_page(&app_stack, state, show_toast.clone());
+    let mode_chip = ModeChip::new(&mode_controls);
     app_stack.add_named(&desktop_page, Some("desktop"));
 
     {
@@ -654,7 +576,7 @@ pub(crate) fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::O
     }
 
     let tray = Box::new(Orientation::Horizontal, 10);
-    tray.append(&tray_mode);
+    tray.append(&mode_chip.button);
     if state.device.has_battery {
         tray.append(&Label::new(Some("Battery")));
     }
@@ -760,6 +682,18 @@ pub(crate) fn build_shell_page(app: &Application, state: &ProteaState) -> gtk::O
             Some(open_launcher.clone()),
         ));
     }
+    // Super+M opens the mode switcher.
+    let open_modes = {
+        let popover = mode_chip.popover.clone();
+        gtk::CallbackAction::new(move |_, _| {
+            popover.popup();
+            glib::Propagation::Stop
+        })
+    };
+    shortcuts.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Super>m"),
+        Some(open_modes),
+    ));
     overlay.add_controller(shortcuts);
     set_accessible_label(&desktop_start_button, "Start: open apps (Ctrl+Esc)");
     desktop_start_button.set_tooltip_text(Some("Open apps (Ctrl+Esc or Alt+F1)"));

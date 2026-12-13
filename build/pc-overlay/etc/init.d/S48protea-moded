@@ -1,0 +1,46 @@
+#!/bin/sh
+# Protea mode engine: owns the Desktop/Office/Gaming/Dev mode and applies
+# each mode's system settings (power profile, CPU governor, swappiness)
+# with a snapshot, health check and roll-back. Runs as root, listens on
+# /run/protea/mode.sock (root:protea, 0660) and logs every request to
+# /var/log/protea-moded.log. On the QEMU test image it also accepts a
+# forced failure and runs the transition self-test.
+PIDFILE=/var/run/protea-moded.pid
+
+case "$1" in
+  start)
+    if [ ! -x /usr/bin/protea-moded ]; then
+      echo "PROTEA_MODED_FAILED /usr/bin/protea-moded missing"
+      exit 0
+    fi
+    ARGS=
+    QEMU_TEST=
+    if grep -qw 'protea.qemu_test=1' /proc/cmdline; then
+      ARGS=--allow-fault-injection
+      QEMU_TEST=1
+    fi
+    # shellcheck disable=SC2086
+    start-stop-daemon -S -q -b -m -p "$PIDFILE" -x /usr/bin/protea-moded -- $ARGS
+    for _ in 1 2 3 4 5; do
+      [ -S /run/protea/mode.sock ] && break
+      sleep 1
+    done
+    if [ -S /run/protea/mode.sock ]; then
+      echo "PROTEA_MODED_OK"
+      if [ -n "$QEMU_TEST" ]; then
+        /usr/bin/protea-moded --self-test
+      fi
+    else
+      echo "PROTEA_MODED_FAILED socket did not appear"
+    fi
+    ;;
+  stop)
+    start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null
+    rm -f "$PIDFILE" /run/protea/mode.sock
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+esac
+exit 0

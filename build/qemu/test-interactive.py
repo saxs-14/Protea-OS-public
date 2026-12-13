@@ -214,6 +214,8 @@ def main():
         log.wait_for("PROTEA_BOOT_OK", 60)
         log.wait_for_result("PROTEA_FIREWALL", 5)
         log.wait_for_result("PROTEA_AUTHD", 5)
+        log.wait_for_result("PROTEA_MODED", 5)
+        log.wait_for_result("PROTEA_MODED_TRANSITIONS", 60)
         log.wait_for_result("PROTEA_BROKER", 5)
         log.wait_for("PROTEA_GRAPHICS_OK", 15)
         log.wait_for("PROTEA_DESKTOP_WINDOW_PRESENTED", 30)

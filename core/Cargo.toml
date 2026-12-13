@@ -5,4 +5,5 @@ members = [
     "protea-broker",
     "protea-core",
     "protea-core-cli",
+    "protea-moded",
 ]

@@ -1,0 +1,9 @@
+# Protea Desktop mode. Override any line in /etc/protea/modes/desktop.toml.
+mode = "desktop"
+power = "balanced"
+cpu_governor = "default"
+swappiness = 60
+notifications = "all"
+background_sync = "on"
+motion = "standard"
+accent = "#e8735a"

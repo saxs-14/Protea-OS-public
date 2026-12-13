@@ -3,7 +3,7 @@ use protea_core::{
     ProteaState, StateStore,
 };
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn state_path() -> PathBuf {
     env::var_os("PROTEA_STATE_FILE")
@@ -82,12 +82,13 @@ fn main() {
         "office" => set_mode(&store, &mut state, ProteaMode::Office),
         "gaming" => set_mode(&store, &mut state, ProteaMode::Gaming),
         "dev" => set_mode(&store, &mut state, ProteaMode::Dev),
+        "mode" => mode_command(&store, &mut state, env::args().nth(2)),
         "mmino" => {
             let sub = env::args().nth(2).unwrap_or_else(|| "status".into());
             print_mmino_status(sub.as_str());
         }
         "help" | "--help" | "-h" => {
-            println!("Protea core commands: status | settings | permissions | desktop | office | gaming | dev | mmino");
+            println!("Protea core commands: status | settings | permissions | mode [desktop|office|gaming|dev] | mmino");
         }
         other => {
             eprintln!("Unknown command: {other}");
@@ -129,6 +130,50 @@ fn set_mode(store: &StateStore, state: &mut ProteaState, mode: ProteaMode) {
     state.set_mode(mode);
     store.save(state).expect("unable to save Protea state");
     println!("mode: {:?}", state.mode);
+}
+
+/// `protea mode [name]`: shows or switches the mode. On the PC image this
+/// goes through the root mode service (which applies the mode's system
+/// settings and rolls back on failure); elsewhere it only updates the local
+/// state file.
+fn mode_command(store: &StateStore, state: &mut ProteaState, target: Option<String>) {
+    let socket = Path::new(protea_moded::SOCKET_PATH);
+    let service = socket.exists();
+    let Some(id) = target else {
+        if service {
+            match protea_moded::current_mode(socket) {
+                Ok(mode) => println!("mode: {}", mode.id()),
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            println!("mode: {}", state.mode.id());
+        }
+        return;
+    };
+    let Some(mode) = ProteaMode::from_id(&id) else {
+        eprintln!("error: unknown mode '{id}' (desktop, office, gaming, dev)");
+        std::process::exit(2);
+    };
+    if service {
+        let request = protea_moded::Request::Set {
+            mode,
+            inject_failure: false,
+        };
+        match protea_moded::send(socket, request) {
+            Ok(reply) => println!("mode: {reply}"),
+            Err(error) => {
+                eprintln!("error: mode not changed: {error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        state.set_mode(mode);
+        store.save(state).expect("unable to save Protea state");
+        println!("mode: {}", mode.id());
+    }
 }
 
 fn detect_memory_mb() -> u64 {
