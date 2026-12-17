@@ -1,0 +1,9 @@
+# Protea Dev mode. Override any line in /etc/protea/modes/dev.toml.
+mode = "dev"
+power = "performance"
+cpu_governor = "default"
+swappiness = 30
+notifications = "focused"
+background_sync = "on"
+motion = "standard"
+accent = "#39b54a"

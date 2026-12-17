@@ -23,6 +23,8 @@ if command -v debugfs >/dev/null; then
   for path in /usr/bin/protea-core /usr/bin/protea-desktop /etc/init.d/S99protea \
     /usr/bin/protea-broker /etc/init.d/S50protea-broker \
     /usr/bin/protea-authd /etc/init.d/S45protea-authd \
+    /usr/bin/protea-moded /etc/init.d/S48protea-moded \
+    /usr/share/protea/modes/desktop.toml /usr/share/protea/modes/gaming.toml \
     /usr/sbin/nft /etc/nftables.conf /etc/init.d/S35protea-firewall \
     /usr/bin/foot /usr/bin/cog /usr/bin/cogctl /usr/share/protea/browser-home.html; do
     debugfs -R "stat $path" "${IMAGES}/rootfs.ext2" 2>/dev/null | grep -q 'Inode:' || fail "rootfs.ext2 does not contain $path"

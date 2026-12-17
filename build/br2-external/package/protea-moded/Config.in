@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PROTEA_MODED
+    bool "protea-moded"
+    depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+    select BR2_PACKAGE_HOST_RUSTC
+    help
+      Protea mode engine: the root service that switches between
+      the Desktop, Office, Gaming and Dev modes, applying each mode's
+      system settings with a snapshot, health check and roll-back.

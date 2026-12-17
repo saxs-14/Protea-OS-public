@@ -17,6 +17,7 @@ mod apps;
 mod i18n;
 mod launcher;
 mod lock;
+mod modes;
 mod notifications;
 mod state;
 mod system;
@@ -27,6 +28,7 @@ use apps::*;
 use i18n::*;
 use launcher::*;
 use lock::*;
+use modes::*;
 use notifications::*;
 use state::*;
 use system::*;
@@ -238,6 +240,7 @@ fn main() -> glib::ExitCode {
             glib::timeout_add_seconds_local(10, || {
                 run_pin_self_test(QEMU_TEST_PIN);
                 run_broker_self_test();
+                run_mode_self_test();
                 glib::ControlFlow::Break
             });
             // A few seconds after the scripted sign-in: start the real

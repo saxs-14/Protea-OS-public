@@ -1,0 +1,9 @@
+# Protea Office mode. Override any line in /etc/protea/modes/office.toml.
+mode = "office"
+power = "power-saver"
+cpu_governor = "default"
+swappiness = 50
+notifications = "focused"
+background_sync = "metered"
+motion = "standard"
+accent = "#2a9d8f"

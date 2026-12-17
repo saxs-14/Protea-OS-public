@@ -697,6 +697,13 @@ name = "protea-core"
 version = "0.1.0"
 
 [[package]]
+name = "protea-moded"
+version = "0.1.0"
+dependencies = [
+ "protea-core",
+]
+
+[[package]]
 name = "protea-shell"
 version = "0.1.0"
 dependencies = [
@@ -705,6 +712,7 @@ dependencies = [
  "protea-auth",
  "protea-broker",
  "protea-core",
+ "protea-moded",
 ]
 
 [[package]]

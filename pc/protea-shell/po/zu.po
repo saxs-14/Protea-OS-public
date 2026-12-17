@@ -172,3 +172,27 @@ msgstr "Ukungena kwakho kushintshiwe."
 #, fuzzy
 msgid "That is not your current PIN or password."
 msgstr "Lena akuyona i-PIN noma iphasiwedi yakho yamanje."
+
+#, fuzzy
+msgid "Could not switch to {} mode ({}). Nothing was changed."
+msgstr "Akukwazekanga ukushintshela kumodi ethi {} ({}). Akukho okushintshiwe."
+
+#, fuzzy
+msgid "Switched to {} mode"
+msgstr "Kushintshelwe kumodi ethi {}"
+
+#, fuzzy
+msgid "Mode: open the mode switcher (Super+M)"
+msgstr "Imodi: vula isishintshi samamodi (Super+M)"
+
+#, fuzzy
+msgid "Switch mode (Super+M)"
+msgstr "Shintsha imodi (Super+M)"
+
+#, fuzzy
+msgid "Switch mode"
+msgstr "Shintsha imodi"
+
+#, fuzzy
+msgid "Undo: back to {}"
+msgstr "Hlehlisa: buyela ku-{}"
