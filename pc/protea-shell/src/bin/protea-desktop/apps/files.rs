@@ -124,9 +124,11 @@ pub(crate) fn build_files_page(
     rename_entry.set_hexpand(true);
     let rename_button = Button::with_label("Rename");
     let delete_button = Button::with_label("Delete");
+    let trash_button = Button::with_label("Trash");
     rename_row.append(&rename_entry);
     rename_row.append(&rename_button);
     rename_row.append(&delete_button);
+    rename_row.append(&trash_button);
     root.append(&rename_row);
 
     let move_row = Box::new(Orientation::Horizontal, 8);
@@ -331,11 +333,11 @@ pub(crate) fn build_files_page(
             let target = current_dir.borrow().join(&name);
 
             let dialog = gtk::MessageDialog::builder()
-                .text(format!("Delete \"{name}\"?"))
-                .secondary_text("This cannot be undone.")
+                .text(format!("Move \"{name}\" to the Trash?"))
+                .secondary_text("You can restore it from the Trash until the Trash is emptied.")
                 .buttons(gtk::ButtonsType::Cancel)
                 .build();
-            dialog.add_button("Delete", gtk::ResponseType::Accept);
+            dialog.add_button("Move to Trash", gtk::ResponseType::Accept);
 
             let refresh = refresh.clone();
             let status = status.clone();
@@ -344,17 +346,105 @@ pub(crate) fn build_files_page(
                 if response != gtk::ResponseType::Accept {
                     return;
                 }
-                let result = if target.is_dir() {
-                    std::fs::remove_dir_all(&target)
-                } else {
-                    std::fs::remove_file(&target)
-                };
-                match result {
-                    Ok(()) => refresh(),
-                    Err(error) => status.set_text(&format!("Could not delete: {error}")),
+                match user_trash().trash(&target, unix_seconds()) {
+                    Ok(_) => {
+                        status.set_text("Moved to the Trash.");
+                        refresh();
+                    }
+                    Err(error) => status.set_text(&format!("Could not move to the Trash: {error}")),
                 }
             });
             dialog.present();
+        });
+    }
+
+    // Trash: a popover listing what was deleted, with Restore per item
+    // and Empty Trash (asks first; that one cannot be undone).
+    {
+        let popover = gtk::Popover::new();
+        popover.set_parent(&trash_button);
+        let refresh = refresh.clone();
+        let status = status.clone();
+        trash_button.connect_clicked(move |_| {
+            let content = Box::new(Orientation::Vertical, 6);
+            content.set_margin_top(8);
+            content.set_margin_bottom(8);
+            content.set_margin_start(8);
+            content.set_margin_end(8);
+            let items = user_trash().list().unwrap_or_default();
+            if items.is_empty() {
+                content.append(&Label::new(Some("The Trash is empty.")));
+            }
+            for item in items {
+                let row = Box::new(Orientation::Horizontal, 8);
+                let label = Label::new(Some(&format!(
+                    "{}  ({})",
+                    item.original_path.display(),
+                    item.deleted_at.replace('T', " ")
+                )));
+                label.set_hexpand(true);
+                label.set_xalign(0.0);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                label.set_max_width_chars(48);
+                let restore = Button::with_label("Restore");
+                set_accessible_label(
+                    &restore,
+                    &format!("Restore {}", item.original_path.display()),
+                );
+                let refresh = refresh.clone();
+                let status = status.clone();
+                let popover_for_restore = popover.clone();
+                restore.connect_clicked(move |_| {
+                    popover_for_restore.popdown();
+                    match user_trash().restore(&item.trash_name) {
+                        Ok(path) => {
+                            status.set_text(&format!("Restored to {}.", path.display()));
+                            refresh();
+                        }
+                        Err(error) => status.set_text(&format!("Could not restore: {error}")),
+                    }
+                });
+                row.append(&label);
+                row.append(&restore);
+                content.append(&row);
+            }
+            let empty = Button::with_label("Empty Trash");
+            empty.add_css_class("destructive-action");
+            {
+                let status = status.clone();
+                let popover_for_empty = popover.clone();
+                empty.connect_clicked(move |_| {
+                    popover_for_empty.popdown();
+                    let dialog = gtk::MessageDialog::builder()
+                        .text("Empty the Trash?")
+                        .secondary_text(
+                            "Everything in it is deleted for good. This cannot be undone.",
+                        )
+                        .buttons(gtk::ButtonsType::Cancel)
+                        .build();
+                    dialog.add_button("Empty Trash", gtk::ResponseType::Accept);
+                    let status = status.clone();
+                    dialog.connect_response(move |dialog, response| {
+                        dialog.close();
+                        if response == gtk::ResponseType::Accept {
+                            match user_trash().empty() {
+                                Ok(()) => status.set_text("The Trash is empty."),
+                                Err(error) => {
+                                    status.set_text(&format!("Could not empty the Trash: {error}"))
+                                }
+                            }
+                        }
+                    });
+                    dialog.present();
+                });
+            }
+            content.append(&empty);
+            let scroller = gtk::ScrolledWindow::new();
+            scroller.set_propagate_natural_height(true);
+            scroller.set_max_content_height(320);
+            scroller.set_child(Some(&content));
+            popover.set_child(Some(&scroller));
+            popover.popup();
         });
     }
 
@@ -446,4 +536,17 @@ pub(crate) fn open_files_window(app: &Application) {
     let page = build_files_page("Close", move || window_close.close(), no_toast());
     window.set_child(Some(&page));
     window.present();
+}
+
+/// The user's freedesktop.org Trash (shared with other file managers).
+pub(crate) fn user_trash() -> protea_core::files::Trash {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    protea_core::files::Trash::new(std::path::PathBuf::from(home).join(".local/share/Trash"))
+}
+
+pub(crate) fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }

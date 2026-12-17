@@ -1,0 +1,50 @@
+# cargo-deny policy for the core workspace (CI: core.yml "audit" job).
+# Protea is proprietary, so dependencies must use permissive licences:
+# copyleft (GPL, LGPL, AGPL, MPL...) would oblige us to publish source.
+
+[graph]
+all-features = true
+
+[advisories]
+# Known vulnerabilities (RustSec) fail the build; so do crates whose
+# maintainers have withdrawn (yanked) a version we lock.
+yanked = "deny"
+ignore = [
+    # curve25519-dalek AVX-512 backend bug: 4.x only uses that backend when
+    # built with nightly Rust. Protea builds with stable (1.82), so the
+    # affected code is never compiled in. Re-check if the toolchain changes.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; Protea builds with stable Rust" },
+    # Bundled SQLite < 3.54 (CVE-2026-119375). The fix needs rusqlite 0.41
+    # and Rust 1.89; the PC image builds with Rust 1.82. Mitigated by
+    # protea_store::check_private (only owner-written files are opened).
+    # Upgrade rusqlite when Buildroot moves to Rust 1.89 or later.
+    { id = "RUSTSEC-2026-0459", reason = "needs Rust 1.89; mitigated by protea_store::check_private" },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Our own crates are unpublished and carry the proprietary LICENSE file.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

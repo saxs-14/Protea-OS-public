@@ -1,0 +1,18 @@
+[package]
+name = "protea-store"
+version = "0.1.0"
+edition = "2021"
+description = "Protea local database: SQLite with versioned migrations and FTS5 search"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+protea-core = { path = "../protea-core" }
+# "bundled" compiles SQLite (with FTS5) from source, so the PC image and
+# development machines use the same SQLite whatever the host has.
+rusqlite = { version = "0.32", features = ["bundled"] }

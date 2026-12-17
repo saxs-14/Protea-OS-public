@@ -64,7 +64,8 @@ pub(crate) fn select_wallpaper() -> Option<std::path::PathBuf> {
 
 pub(crate) fn apply_css() {
     let provider = gtk::CssProvider::new();
-    let background = match select_wallpaper() {
+    let wallpaper = select_wallpaper();
+    let background = match &wallpaper {
         Some(path) => format!(
             // "contain" rather than "cover": one bundled wallpaper
             // (richtersveld.jpg) has an extreme ~7:1 banner aspect ratio.
@@ -80,6 +81,8 @@ pub(crate) fn apply_css() {
         ),
         None => "window { background: #17120f; }".to_string(),
     };
+    // Glass rules come last so they override the defaults above.
+    let glass = glass_css(current_glass_level(), wallpaper.as_deref());
     provider.load_from_data(&format!(
         "{background}
         .title-1 {{ font-weight: 800; font-size: 34px; }}
@@ -94,7 +97,7 @@ pub(crate) fn apply_css() {
         .protea-taskbar {{ background-color: rgba(23,18,15,0.78); }}
         /* Keyboard users must always see where focus is (WCAG 2.4.7). */
         *:focus-visible {{ outline: 3px solid #f4c430; outline-offset: 2px; }}
-        "
+        {glass}"
     ));
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
@@ -103,4 +106,51 @@ pub(crate) fn apply_css() {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+}
+
+/// What the glass look depends on. GTK draws with the CPU on this image
+/// (`GSK_RENDERER=cairo`, see S99protea), so a GPU only counts when GTK
+/// is actually allowed to use it.
+pub(crate) fn display_facts(settings: &protea_core::Settings) -> protea_core::design::DisplayFacts {
+    let cpu_rendering = std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer == "cairo");
+    protea_core::design::DisplayFacts {
+        tier: HardwareTier::from_memory_mb(detect_memory_mb()),
+        gpu_accelerated: detect_gpu() && !cpu_rendering,
+        reduce_transparency: settings.get("reduce_transparency") == Some("true"),
+        power_saving: current_mode_policy().prefer_battery,
+    }
+}
+
+/// The glass level to draw now: the user's choice in Settings (empty or
+/// unset means "automatic"), never more than the PC can afford.
+pub(crate) fn current_glass_level() -> GlassLevel {
+    let settings = StateStore::new(state_path())
+        .load()
+        .map(|state| state.settings)
+        .unwrap_or_default();
+    let choice = settings.get("glass").and_then(GlassLevel::from_id);
+    protea_core::design::choose_level(display_facts(&settings), choice)
+}
+
+/// CSS for the panels at one glass level, plus the wallpaper dimming the
+/// contrast check depends on (`backdrop_brightness`: text on see-through
+/// panels is only readable if what shows through is not too bright).
+pub(crate) fn glass_css(level: GlassLevel, wallpaper: Option<&std::path::Path>) -> String {
+    let tokens = protea_core::design::Tokens::dark();
+    let protea_core::design::Rgb(r, g, b) = tokens.panel;
+    let opacity = f64::from(level.panel_opacity()) / 100.0;
+    let mut css = tokens.css(level);
+    css.push_str(&format!(
+        ".protea-taskbar {{ background-color: rgba({r}, {g}, {b}, {opacity:.2}); }}\n"
+    ));
+    if let Some(path) = wallpaper {
+        let dim = 1.0 - f64::from(level.backdrop_brightness()) / 100.0;
+        if dim > 0.0 {
+            css.push_str(&format!(
+                "window {{ background-image: linear-gradient(rgba(0,0,0,{dim:.2}), rgba(0,0,0,{dim:.2})), url(\"{}\"); }}\n",
+                path.display()
+            ));
+        }
+    }
+    css
 }

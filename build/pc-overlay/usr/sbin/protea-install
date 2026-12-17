@@ -1,0 +1,84 @@
+#!/bin/sh
+# protea-install: installs Protea from the live system onto a disk.
+#
+#   protea-install /dev/sdX --yes
+#
+# ERASES THE WHOLE DISK. Lays it out with `protea-update install-plan`:
+# bios-boot | protea-boot (GRUB, A/B counters) | protea-recovery |
+# protea-a | protea-b | protea-data (/home). The running live system is
+# copied into slot A and into recovery; slot B stays empty until the
+# first update. See build/PC-UPDATES.md.
+set -eu
+
+fail() { echo "protea-install: $*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || fail "must run as root"
+[ $# -eq 2 ] && [ "$2" = "--yes" ] || fail "usage: protea-install /dev/DISK --yes  (erases the disk)"
+DISK=$1
+[ -b "$DISK" ] || fail "$DISK is not a block device"
+grep -qw 'rauc.slot=[AB]' /proc/cmdline && fail "run this from the live/installer system"
+case "$DISK" in
+  *[0-9]) PART_PREFIX="${DISK}p" ;;   # nvme0n1 -> nvme0n1p1
+  *) PART_PREFIX="$DISK" ;;
+esac
+# Never wipe a disk that holds something mounted (such as the boot USB).
+if grep -q "^${DISK}" /proc/mounts; then
+  fail "$DISK has mounted partitions; is it the installer USB?"
+fi
+
+SIZE=$(blockdev --getsize64 "$DISK")
+PLAN=$(protea-update install-plan "$SIZE") || exit 1
+
+echo "Partitioning $DISK ..."
+echo "$PLAN" | sfdisk --quiet --wipe always --wipe-partitions always "$DISK"
+udevadm settle 2>/dev/null || sleep 2
+part() { echo "/dev/disk/by-partlabel/$1"; }
+for label in protea-boot protea-recovery protea-a protea-b protea-data; do
+  [ -b "$(part "$label")" ] || fail "partition $label did not appear"
+done
+
+echo "Formatting ..."
+for label in protea-boot protea-recovery protea-a protea-b protea-data; do
+  mkfs.ext4 -q -F -L "$label" "$(part "$label")"
+done
+
+TARGET=/mnt/protea-install
+copy_system() {
+  # $1: partition label to receive a copy of the running system.
+  mkdir -p "$TARGET"
+  mount "$(part "$1")" "$TARGET"
+  echo "Copying the system to $1 ..."
+  cp -ax / "$TARGET"/
+  for dir in dev proc sys run tmp mnt home; do
+    mkdir -p "$TARGET/$dir"
+  done
+  rm -rf "${TARGET:?}"/mnt/* "$TARGET"/tmp/*
+  mkdir -p "$TARGET/boot/shared"
+  cat > "$TARGET/etc/fstab" <<FSTAB
+PARTLABEL=$1            /             ext4  defaults,noatime     0 1
+PARTLABEL=protea-boot   /boot/shared  ext4  defaults,noatime     0 2
+PARTLABEL=protea-data   /home         ext4  defaults,noatime     0 2
+proc                    /proc         proc  defaults             0 0
+FSTAB
+  [ -f "$TARGET/boot/bzImage" ] || fail "no kernel at /boot/bzImage in the live system"
+  umount "$TARGET"
+}
+copy_system protea-a
+copy_system protea-recovery
+
+echo "Moving home folders to the data partition ..."
+mkdir -p "$TARGET"
+mount "$(part protea-data)" "$TARGET"
+if [ -d /home ]; then cp -a /home/. "$TARGET"/; fi
+umount "$TARGET"
+
+echo "Installing the boot loader ..."
+mount "$(part protea-boot)" "$TARGET"
+grub-install --target=i386-pc --boot-directory="$TARGET" "$DISK"
+cp /usr/share/protea/install/grub.cfg "$TARGET/grub/grub.cfg"
+grub-editenv "$TARGET/grub/grubenv" create
+grub-editenv "$TARGET/grub/grubenv" set ORDER="A B" A_OK=1 A_TRY=0 B_OK=0 B_TRY=0
+umount "$TARGET"
+
+echo "PROTEA_INSTALL_OK $DISK"
+echo "Done. Remove the installer USB and restart."

@@ -2,7 +2,8 @@ name: Protea Core
 
 on:
   push:
-    branches: [main]
+    # phases-*: cheap Linux checks for work branches (no image build).
+    branches: [main, "phases-*"]
     paths: ["core/**", "tests/**", ".github/workflows/core.yml"]
   pull_request:
     paths: ["core/**", "tests/**", ".github/workflows/core.yml"]
@@ -21,11 +22,25 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace
       # The PC image is built with Buildroot 2025.02's Rust (1.82), so the
-      # code and every locked dependency must also build with it.
+      # code and every locked dependency must also build with it. `cargo metadata`
+      # reads every locked manifest for all targets, as Buildroot's `cargo vendor`
+      # does, so it catches crates that need a newer Cargo (e.g. edition 2024).
       - name: Check with Rust 1.82 (the image's compiler)
         run: |
           rustup toolchain install 1.82 --profile minimal
+          cargo +1.82 metadata --format-version 1 --locked > /dev/null
           cargo +1.82 check --workspace --all-targets --locked
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: State file checks (create, migrate, fallback, recovery)
         run: ../tests/state-cli-checks.sh
+
+  # Release gate: known vulnerabilities (RustSec), copyleft licences,
+  # unknown sources. Policy: core/deny.toml.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: core/Cargo.toml
+          command: check advisories licenses bans sources

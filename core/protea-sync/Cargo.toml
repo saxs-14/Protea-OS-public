@@ -1,0 +1,17 @@
+[package]
+name = "protea-sync"
+version = "0.1.0"
+edition = "2021"
+description = "Protea cross-device sync: CRDT state for settings and playlists, QR pairing, Noise-encrypted sessions"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Noise protocol framework (pure Rust crypto: X25519, ChaChaPoly, BLAKE2s).
+snow = { version = "0.9", default-features = false, features = ["default-resolver"] }
+rand_core = { version = "0.6", features = ["getrandom"] }

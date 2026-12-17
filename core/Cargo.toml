@@ -5,5 +5,9 @@ members = [
     "protea-broker",
     "protea-core",
     "protea-core-cli",
+    "protea-iot",
     "protea-moded",
+    "protea-store",
+    "protea-sync",
+    "protea-update",
 ]

@@ -1,0 +1,12 @@
+[package]
+name = "protea-iot"
+version = "0.1.0"
+edition = "2021"
+description = "Protea smart-home bridge: a small MQTT 3.1.1 client and device model"
+license-file = "../../LICENSE"
+publish = false
+# Buildroot 2025.02's Rust.
+rust-version = "1.82"
+
+[lib]
+path = "src/lib.rs"
