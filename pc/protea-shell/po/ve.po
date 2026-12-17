@@ -148,3 +148,27 @@ msgstr "Luambo"
 #, fuzzy
 msgid "Saved. The new language applies from your next sign-in."
 msgstr "Zwo vhulungwa. Luambo luswa lu ḓo shuma u bva musi ni tshi dzhena hafhu."
+
+#, fuzzy
+msgid "A PIN is already set. Sign in with it instead."
+msgstr "PIN yo no vha yo vhewa. Dzhenani nga yone."
+
+#, fuzzy
+msgid "Change sign-in PIN or password"
+msgstr "Shandukisani PIN kana phasiwede ya u dzhena"
+
+#, fuzzy
+msgid "Current PIN or password"
+msgstr "PIN kana phasiwede ya zwino"
+
+#, fuzzy
+msgid "Change"
+msgstr "Shandukisa"
+
+#, fuzzy
+msgid "Your sign-in has been changed."
+msgstr "U dzhena haṋu ho shandukiswa."
+
+#, fuzzy
+msgid "That is not your current PIN or password."
+msgstr "Iyi a si PIN kana phasiwede yaṋu ya zwino."

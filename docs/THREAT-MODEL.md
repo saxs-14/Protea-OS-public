@@ -16,7 +16,7 @@
 
 1. The user's files: Documents, Pictures, Music, notes, calendar.
 2. The state file (`~/.local/share/protea/state`): identity, settings, mode.
-3. The sign-in credential (Phase 1: `~/.local/share/protea/credential`).
+3. The sign-in credential: `/var/lib/protea/credential`, root only, held by `protea-authd`.
 4. Control of the machine: power, network, modes, installing software.
 
 ## Trust boundaries today
@@ -29,7 +29,7 @@
  [network] ──> udhcpc (root, DHCP client only) — no listening services are configured
 ```
 
-Every app runs as the same `protea` user with the shell's full rights; there is no sandbox and no privilege broker.
+Every app runs as the same `protea` user with the shell's full rights; there is no sandbox yet. Privileged actions go through `protea-broker` and sign-in through `protea-authd`, both root services on Unix sockets that only the `protea` group can open.
 
 ## Threats by component (STRIDE)
 
@@ -40,7 +40,7 @@ S = spoofing, T = tampering, R = repudiation, I = information disclosure, D = de
 | 1 | Lock screen | S | Anyone at the keyboard signs in: the screen said "no password required" | **Mitigated (Phase 1)**: first sign-in creates a PIN or password; every sign-in after needs it | PIN or password hashed with Argon2id; lock-out after repeated failures (1) |
 | 2 | Lock screen | D | Lock-out used to lock the owner out | **Mitigated (Phase 1)**: 5 free attempts, then 30 s doubling to a 15-minute cap; never permanent | Time-limited lock-out (doubling delay, capped), never permanent (1) |
 | 3 | Credential file | I | Stolen file cracked offline | **Mitigated (Phase 1)**: only an Argon2id hash is stored; a 4-digit PIN is still guessable offline, so a longer PIN or a password is recommended | Argon2id at 19 MiB / 2 passes, random 16-byte salt; file mode 0600 (1) |
-| 4 | Credential file | T | Another process deletes or edits the file to remove the PIN | **Open** — same user owns it | Move ownership to a root-owned auth service via the privilege broker (1, later step) |
+| 4 | Credential file | T | Another process deletes or edits the file to remove the PIN or reset the lock-out | **Mitigated (Phase 1)**: the file is in `/var/lib/protea` (root, 0700) and only `protea-authd` (root) reads or writes it. The desktop asks over `/run/protea/auth.sock` (root:protea, 0660): status, set (only while none exists), verify, change (needs the current secret). The service enforces the lock-out | - |
 | 5 | Root console | E | Buildroot ships root with an empty password and a console login; anyone at the text console could log in as root | **Fixed (Phase 1)**: root login disabled (locked password); image validation fails if any account has an empty password | — |
 | 6 | Weston | E | Compositor runs as root; any local process can connect to its socket (`chmod 777`) | **Open** | Run Weston/compositor as the `protea` user with seatd; socket 0700 (3, with the new compositor) |
 | 7 | Power, mode, network actions | E | The shell called `reboot`, `poweroff`, `powerprofilesctl` directly | **Mitigated (Phase 1)**: these go through `protea-broker` (root), which accepts only ping, reboot, poweroff and power-profile from members of the `protea` group. Any app the user runs is also in that group, so the broker limits *what* can be done, not *who* asks | Privilege broker: one small root service that checks the request and the signed-in session (1) |
@@ -51,21 +51,22 @@ S = spoofing, T = tampering, R = repudiation, I = information disclosure, D = de
 | 12 | Network | E | A future service listens on the network | **Mitigated (Phase 1)**: nftables drops all unsolicited inbound traffic (allows replies, ping, DHCP) | nftables default-deny inbound before any listener is added (1) |
 | 13 | State file | T, D | Corrupt or newer-format file wipes identity and settings | **Fixed in Phase 0** — kept as `.unreadable` | — |
 | 14 | Updates | T | No update channel yet, so no signed updates; a future unsigned one could be hijacked | Not applicable yet | Signed A/B updates with RAUC (5) |
-| 15 | Logs | R | No record of sign-in attempts or privileged actions | **Partly (Phase 1)**: every broker request and its result go to `/var/log/protea-broker.log` (root-owned). Sign-in attempts are counted in the credential file but not yet logged separately | Broker and auth log failures and privileged actions to a root-owned log (1) |
+| 15 | Logs | R | No record of sign-in attempts or privileged actions | **Partly (Phase 1)**: every broker request and its result go to `/var/log/protea-broker.log` (root-owned). `protea-authd` logs each sign-in request and its result (never the secret) to `/var/log/protea-authd.log` | Broker and auth log failures and privileged actions to a root-owned log (1) |
 
 ## Phase 1 commitments
 
-Phase 1 closes or reduces threats 1, 2, 3, 5, 7, 12 and 15:
+Phase 1 closes or reduces threats 1, 2, 3, 4, 5, 7, 12 and 15:
 
 - [x] `protea-auth` crate: Argon2id PIN/password storage, verification and time-limited lock-out.
 - [x] Lock screen requires the credential; first sign-in asks the user to create one. Hashing runs off the main thread.
 - [x] Root login disabled; checked by `build/validate-pc-image.sh` on every image.
 - [x] Privilege broker (`protea-broker`) for restart, shut down and power profile; every request logged. The shell has no network-changing actions yet; they will go through the broker when added.
 - [x] nftables default-deny inbound, loaded before networking services and the desktop.
+- [x] `protea-authd`: root sign-in service holding the credential out of the desktop user's reach (threat 4). Settings can change the PIN or password with the current one.
 
-Known limit: the credential file lives in the user's own home directory (threat 4), so a program running as that user could delete it and force a new PIN on the next sign-in. Moving verification into a root service is the next step for threat 4.
+Known limit: any program running as the desktop user can ask `protea-authd` to verify guesses. The lock-out (5 free attempts, then 30 s doubling to 15 minutes) bounds that to a handful of guesses per hour. A forgotten PIN can only be reset by root deleting the credential file.
 
-Threats 4, 6, 8, 9 and 10 need the broker, the new compositor or sandboxing and stay open until Phases 3 and 5.
+Threats 6, 8, 9 and 10 need the broker, the new compositor or sandboxing and stay open until Phases 3 and 5.
 
 ## Assumptions
 

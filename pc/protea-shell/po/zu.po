@@ -148,3 +148,27 @@ msgstr "Ulimi"
 #, fuzzy
 msgid "Saved. The new language applies from your next sign-in."
 msgstr "Kulondoloziwe. Ulimi olusha luzosebenza kusukela ekungeneni kwakho okulandelayo."
+
+#, fuzzy
+msgid "A PIN is already set. Sign in with it instead."
+msgstr "I-PIN isivele isethiwe. Ngena ngayo esikhundleni salokho."
+
+#, fuzzy
+msgid "Change sign-in PIN or password"
+msgstr "Shintsha i-PIN noma iphasiwedi yokungena"
+
+#, fuzzy
+msgid "Current PIN or password"
+msgstr "I-PIN noma iphasiwedi yamanje"
+
+#, fuzzy
+msgid "Change"
+msgstr "Shintsha"
+
+#, fuzzy
+msgid "Your sign-in has been changed."
+msgstr "Ukungena kwakho kushintshiwe."
+
+#, fuzzy
+msgid "That is not your current PIN or password."
+msgstr "Lena akuyona i-PIN noma iphasiwedi yakho yamanje."

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Protea sign-in service: keeps the PIN or password hash in
+# /var/lib/protea (root only) and enforces the lock-out. Runs as root,
+# listens on /run/protea/auth.sock (root:protea, 0660) and logs every
+# request to /var/log/protea-authd.log.
+PIDFILE=/var/run/protea-authd.pid
+
+case "$1" in
+  start)
+    if [ -x /usr/bin/protea-authd ]; then
+      start-stop-daemon -S -q -b -m -p "$PIDFILE" -x /usr/bin/protea-authd
+      # Wait briefly for the socket so the session never races it.
+      for _ in 1 2 3 4 5; do
+        [ -S /run/protea/auth.sock ] && break
+        sleep 1
+      done
+      if [ -S /run/protea/auth.sock ]; then
+        echo "PROTEA_AUTHD_OK"
+      else
+        echo "PROTEA_AUTHD_FAILED socket did not appear"
+      fi
+    else
+      echo "PROTEA_AUTHD_FAILED /usr/bin/protea-authd missing"
+    fi
+    ;;
+  stop)
+    start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null
+    rm -f "$PIDFILE" /run/protea/auth.sock
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+esac
+exit 0

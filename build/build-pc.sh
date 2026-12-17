@@ -60,6 +60,7 @@ append_config "BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV" "y"
 append_config "BR2_PACKAGE_PROTEA_CORE_CLI" "y"
 append_config "BR2_PACKAGE_PROTEA_DESKTOP" "y"
 append_config "BR2_PACKAGE_PROTEA_BROKER" "y"
+append_config "BR2_PACKAGE_PROTEA_AUTHD" "y"
 # nft, the firewall tool (rules: build/pc-overlay/etc/nftables.conf).
 append_config "BR2_PACKAGE_NFTABLES" "y"
 append_config "BR2_PACKAGE_LIBGTK4" "y"

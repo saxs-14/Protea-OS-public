@@ -5,7 +5,8 @@
 //! GTK main loop.
 
 use super::*;
-use protea_auth::{AuthError, CredentialKind, CredentialStore, Verification};
+use protea_auth::service::Credentials;
+use protea_auth::{AuthError, CredentialKind, Verification};
 use std::sync::mpsc::{self, TryRecvError};
 
 pub(crate) fn credential_path() -> std::path::PathBuf {
@@ -44,6 +45,7 @@ fn auth_error_message(error: &AuthError) -> String {
     match error {
         AuthError::Policy(policy) => tr(&policy.message()),
         AuthError::NotSet => tr("No PIN is set yet."),
+        AuthError::AlreadySet => tr("A PIN is already set. Sign in with it instead."),
         AuthError::Corrupt(_) => {
             tr("The saved PIN could not be read. An administrator needs to reset it.")
         }
@@ -143,7 +145,7 @@ pub(crate) fn build_lock_page(state: &ProteaState, on_signed_in: Rc<dyn Fn()>) -
     forms.add_named(&enter, Some("enter"));
 
     let path = credential_path();
-    let kind = CredentialStore::new(path.clone()).kind();
+    let kind = Credentials::detect(path.clone()).kind();
     match &kind {
         Ok(Some(kind)) => {
             let (word, prompt) = match kind {
@@ -236,7 +238,7 @@ pub(crate) fn build_lock_page(state: &ProteaState, on_signed_in: Rc<dyn Fn()>) -
             let (new_entry, confirm_entry) = (new_entry.clone(), confirm_entry.clone());
             let on_signed_in = on_signed_in.clone();
             run_in_background(
-                move || CredentialStore::new(path).set(kind, &first),
+                move || Credentials::detect(path).set(kind, &first),
                 move |result| {
                     create_button.set_sensitive(true);
                     new_entry.set_text("");
@@ -286,7 +288,7 @@ pub(crate) fn build_lock_page(state: &ProteaState, on_signed_in: Rc<dyn Fn()>) -
             let status = status.clone();
             let on_signed_in = on_signed_in.clone();
             run_in_background(
-                move || CredentialStore::new(path).verify(&attempt, protea_auth::unix_now()),
+                move || Credentials::detect(path).verify(&attempt, protea_auth::unix_now()),
                 move |result| {
                     secret_entry.set_text("");
                     match result {
@@ -433,13 +435,39 @@ pub(crate) fn run_broker_self_test() {
 pub(crate) fn run_pin_self_test(correct: &'static str) {
     run_in_background(
         move || {
-            let store = CredentialStore::new(credential_path());
+            let store = Credentials::detect(credential_path());
+            // On the image the PIN must live with the root sign-in service,
+            // never in the user's own folder.
+            if !matches!(store, Credentials::Service(_)) {
+                return Err("the sign-in service is not running".to_string());
+            }
             let now = protea_auth::unix_now();
             let wrong = store.verify("0000", now);
             let right = store.verify(correct, now);
-            match (wrong, right) {
-                (Ok(Verification::Rejected { .. }), Ok(Verification::Accepted)) => Ok(()),
-                (wrong, right) => Err(format!("wrong={wrong:?} right={right:?}")),
+            if !matches!(
+                (&wrong, &right),
+                (
+                    Ok(Verification::Rejected { .. }),
+                    Ok(Verification::Accepted)
+                )
+            ) {
+                return Err(format!("wrong={wrong:?} right={right:?}"));
+            }
+            // The Settings path: change the PIN, sign in with the new one,
+            // then change it back so the rest of the test is unaffected.
+            let pin = CredentialKind::Pin;
+            let changed = store.change(correct, pin, "13579", now);
+            let new_ok = store.verify("13579", now);
+            let old_refused = store.verify(correct, now);
+            let restored = store.change("13579", pin, correct, now);
+            match (changed, new_ok, old_refused, restored) {
+                (
+                    Ok(Verification::Accepted),
+                    Ok(Verification::Accepted),
+                    Ok(Verification::Rejected { .. }),
+                    Ok(Verification::Accepted),
+                ) => Ok(()),
+                other => Err(format!("change flow: {other:?}")),
             }
         },
         |result| match result {
@@ -447,4 +475,134 @@ pub(crate) fn run_pin_self_test(correct: &'static str) {
             Err(detail) => eprintln!("PROTEA_DESKTOP_PIN_CHECK_FAILED {detail}"),
         },
     );
+}
+
+/// Settings section to change the sign-in PIN or password. The current one
+/// is required, and wrong attempts count towards the same lock-out as the
+/// lock screen (the sign-in service enforces both).
+pub(crate) fn build_change_secret_section(show_toast: Rc<dyn Fn(&str)>) -> Box {
+    let section = Box::new(Orientation::Vertical, 8);
+    let heading = Label::new(Some(&tr("Change sign-in PIN or password")));
+    heading.add_css_class("heading");
+    heading.set_xalign(0.0);
+    section.append(&heading);
+
+    let current_entry = password_entry("Current PIN or password", "Current PIN or password");
+    let new_entry = password_entry("New PIN (4-12 digits)", "New PIN (4-12 digits)");
+    let confirm_entry = password_entry("Confirm PIN", "Confirm PIN");
+    let use_password = gtk::CheckButton::with_label(&tr("Use a password instead"));
+    let change_button = Button::with_label(&tr("Change"));
+    let status = Label::new(None);
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    for widget in [
+        current_entry.upcast_ref::<gtk::Widget>(),
+        new_entry.upcast_ref(),
+        confirm_entry.upcast_ref(),
+        use_password.upcast_ref(),
+        change_button.upcast_ref(),
+        status.upcast_ref(),
+    ] {
+        section.append(widget);
+    }
+
+    {
+        let (new_entry, confirm_entry) = (new_entry.clone(), confirm_entry.clone());
+        use_password.connect_toggled(move |check| {
+            let (first, second) = if check.is_active() {
+                ("New password (8+ characters)", "Confirm password")
+            } else {
+                ("New PIN (4-12 digits)", "Confirm PIN")
+            };
+            new_entry.set_property("placeholder-text", tr(first));
+            set_accessible_label(&new_entry, &tr(first));
+            confirm_entry.set_property("placeholder-text", tr(second));
+            set_accessible_label(&confirm_entry, &tr(second));
+        });
+    }
+
+    let submit: Rc<dyn Fn()> = {
+        let (current_entry, new_entry, confirm_entry) = (
+            current_entry.clone(),
+            new_entry.clone(),
+            confirm_entry.clone(),
+        );
+        let (use_password, change_button, status) =
+            (use_password.clone(), change_button.clone(), status.clone());
+        Rc::new(move || {
+            let kind = if use_password.is_active() {
+                CredentialKind::Password
+            } else {
+                CredentialKind::Pin
+            };
+            let current = current_entry.text().to_string();
+            let first = new_entry.text().to_string();
+            if current.is_empty() {
+                current_entry.grab_focus();
+                return;
+            }
+            if let Err(policy) = protea_auth::validate(kind, &first) {
+                status.set_text(&tr(&policy.message()));
+                new_entry.grab_focus();
+                return;
+            }
+            if first != confirm_entry.text().as_str() {
+                status.set_text(&tr(match kind {
+                    CredentialKind::Pin => "The two PINs do not match.",
+                    CredentialKind::Password => "The two passwords do not match.",
+                }));
+                confirm_entry.set_text("");
+                confirm_entry.grab_focus();
+                return;
+            }
+            change_button.set_sensitive(false);
+            status.set_text(&tr("Checking..."));
+            let (current_entry, new_entry, confirm_entry) = (
+                current_entry.clone(),
+                new_entry.clone(),
+                confirm_entry.clone(),
+            );
+            let (change_button, status) = (change_button.clone(), status.clone());
+            let show_toast = show_toast.clone();
+            run_in_background(
+                move || {
+                    Credentials::detect(credential_path()).change(
+                        &current,
+                        kind,
+                        &first,
+                        protea_auth::unix_now(),
+                    )
+                },
+                move |result| {
+                    change_button.set_sensitive(true);
+                    current_entry.set_text("");
+                    match result {
+                        Ok(Verification::Accepted) => {
+                            new_entry.set_text("");
+                            confirm_entry.set_text("");
+                            status.set_text("");
+                            show_toast(&tr("Your sign-in has been changed."));
+                        }
+                        Ok(Verification::Rejected { .. }) => {
+                            status.set_text(&tr("That is not your current PIN or password."));
+                            current_entry.grab_focus();
+                        }
+                        Ok(Verification::LockedOut { retry_after_secs }) => {
+                            status.set_text(&trf(
+                                "Too many wrong attempts. Try again in {} s.",
+                                &[&retry_after_secs.to_string()],
+                            ));
+                        }
+                        Err(error) => status.set_text(&auth_error_message(&error)),
+                    }
+                },
+            );
+        })
+    };
+    {
+        let submit = submit.clone();
+        change_button.connect_clicked(move |_| submit());
+    }
+    confirm_entry.connect_activate(move |_| submit());
+    section
 }

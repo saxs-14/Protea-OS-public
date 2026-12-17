@@ -27,6 +27,8 @@ use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{Error as HashError, PasswordHash, SaltString};
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
 
+pub mod service;
+
 /// Wrong attempts allowed before the first lock-out.
 pub const FREE_ATTEMPTS: u32 = 5;
 /// Length of the first lock-out.
@@ -160,6 +162,8 @@ pub enum AuthError {
     Io(io::Error),
     /// No credential has been set yet.
     NotSet,
+    /// A credential exists already; replacing it needs the current one.
+    AlreadySet,
     /// The new secret breaks the PIN or password rules.
     Policy(PolicyError),
     /// The credential file exists but cannot be understood.
