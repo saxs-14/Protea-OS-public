@@ -239,6 +239,9 @@ def main():
         screenshot("3-terminal-and-browser")
         log.wait_for_result("PROTEA_DESKTOP_PIN_CHECK", 60)
         log.wait_for_result("PROTEA_DESKTOP_BROKER", 30)
+        log.wait_for_result("PROTEA_DESKTOP_LOOK", 30)
+        log.wait_for_result("PROTEA_DESKTOP_TRASH", 30)
+        log.wait_for_result("PROTEA_DESKTOP_LOADSHEDDING", 30)
         log.wait_for_result("PROTEA_TERMINAL", 60)
         log.wait_for_result("PROTEA_BROWSER", 60)
         # ...and that the desktop itself is still alive afterwards.

@@ -154,3 +154,44 @@ pub(crate) fn glass_css(level: GlassLevel, wallpaper: Option<&std::path::Path>) 
     }
     css
 }
+
+/// Test mode only: on the image, checks the Look rules against the real
+/// hardware. GTK draws with the CPU there (`GSK_RENDERER=cairo`), so the
+/// PC can only afford Solid, and a user asking for Glass Pro must still get
+/// Solid; the CSS for the level must build and every level must pass the
+/// contrast check. Prints PROTEA_DESKTOP_LOOK_OK or PROTEA_DESKTOP_LOOK_FAILED.
+pub(crate) fn run_look_self_test() {
+    let check = || -> Result<String, String> {
+        let settings = StateStore::new(state_path())
+            .load()
+            .map(|state| state.settings)
+            .unwrap_or_default();
+        let facts = display_facts(&settings);
+        if facts.gpu_accelerated {
+            return Err("GPU counted as usable although GTK draws with the CPU".to_string());
+        }
+        let level = current_glass_level();
+        let capped = protea_core::design::choose_level(facts, Some(GlassLevel::GlassPro));
+        if level != GlassLevel::Solid || capped != GlassLevel::Solid {
+            return Err(format!(
+                "expected solid without a GPU, got {} (asked glass-pro: {})",
+                level.id(),
+                capped.id()
+            ));
+        }
+        let css = glass_css(level, None);
+        if !css.contains(".protea-taskbar") {
+            return Err("panel CSS was not generated".to_string());
+        }
+        let (_, all_pass) =
+            protea_core::design::contrast_report(&protea_core::design::Tokens::dark());
+        if !all_pass {
+            return Err("a look fails the WCAG contrast check".to_string());
+        }
+        Ok(format!("level={} tier={:?}", level.id(), facts.tier))
+    };
+    match check() {
+        Ok(summary) => eprintln!("PROTEA_DESKTOP_LOOK_OK {summary}"),
+        Err(error) => eprintln!("PROTEA_DESKTOP_LOOK_FAILED {error}"),
+    }
+}

@@ -154,3 +154,57 @@ mod tests {
         assert_eq!(drain_per_hour((0, 90), (36_000, 89)), 1);
     }
 }
+
+/// Test mode only: runs the load-shedding advice on a fixed schedule with
+/// the PC's real power readings (QEMU has no battery). Half an hour before
+/// a cut it must say "prepare" with the stage; during a cut with no battery
+/// it must warn that the PC has none. Prints PROTEA_DESKTOP_LOADSHEDDING_OK
+/// or PROTEA_DESKTOP_LOADSHEDDING_FAILED.
+pub(crate) fn run_loadshedding_self_test() {
+    let check = || -> Result<String, String> {
+        let (outages, bad) = parse_schedule("2026-12-14 18:00-20:30 4\nnot a line\n");
+        let [cut] = outages.as_slice() else {
+            return Err(format!("parsed {} cuts, expected 1", outages.len()));
+        };
+        if bad != [2] {
+            return Err(format!("bad lines {bad:?}, expected [2]"));
+        }
+        let (on_mains, battery_percent) = read_power_supply();
+        let before = advise(
+            &outages,
+            PowerFacts {
+                now: cut.start - 1800,
+                on_mains,
+                battery_percent,
+                drain_percent_per_hour: 0,
+            },
+        );
+        if before
+            != (Advice::Prepare {
+                starts_in_secs: 1800,
+                stage: 4,
+            })
+            || message(&before).is_none()
+        {
+            return Err(format!("before the cut: {before:?}"));
+        }
+        let during = advise(
+            &outages,
+            PowerFacts {
+                now: cut.start + 600,
+                on_mains: false,
+                battery_percent: None,
+                drain_percent_per_hour: 0,
+            },
+        );
+        if !matches!(during, Advice::NoBattery { ends_in_secs: 8400 }) || message(&during).is_none()
+        {
+            return Err(format!("during the cut: {during:?}"));
+        }
+        Ok(format!("mains={on_mains} battery={battery_percent:?}"))
+    };
+    match check() {
+        Ok(summary) => eprintln!("PROTEA_DESKTOP_LOADSHEDDING_OK {summary}"),
+        Err(error) => eprintln!("PROTEA_DESKTOP_LOADSHEDDING_FAILED {error}"),
+    }
+}

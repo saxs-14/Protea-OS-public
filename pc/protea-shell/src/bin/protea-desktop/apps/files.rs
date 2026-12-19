@@ -550,3 +550,47 @@ pub(crate) fn unix_seconds() -> u64 {
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
+
+/// Test mode only: moves a new file into the user's real Trash, checks it
+/// is listed with where it came from, restores it and checks its content.
+/// Prints PROTEA_DESKTOP_TRASH_OK or PROTEA_DESKTOP_TRASH_FAILED.
+pub(crate) fn run_trash_self_test() {
+    run_in_background(
+        || -> Result<(), String> {
+            let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+            let dir = std::path::PathBuf::from(home).join(".cache/protea-selftest");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("create folder: {e}"))?;
+            let file = dir.join(format!("trash-check-{}.txt", std::process::id()));
+            let content = "Protea Trash self-test";
+            std::fs::write(&file, content).map_err(|e| format!("write: {e}"))?;
+            let trash = user_trash();
+            let name = trash
+                .trash(&file, unix_seconds())
+                .map_err(|e| format!("trash: {e}"))?;
+            if file.exists() {
+                return Err("file still in place after moving it to the Trash".to_string());
+            }
+            let listed = trash.list().map_err(|e| format!("list: {e}"))?;
+            if !listed
+                .iter()
+                .any(|item| item.trash_name == name && item.original_path == file)
+            {
+                return Err("trashed file not listed with its original path".to_string());
+            }
+            let restored = trash.restore(&name).map_err(|e| format!("restore: {e}"))?;
+            let back = std::fs::read_to_string(&restored).map_err(|e| format!("read: {e}"))?;
+            let _ = std::fs::remove_file(&restored);
+            if restored != file || back != content {
+                return Err(format!(
+                    "restored to {} with other content",
+                    restored.display()
+                ));
+            }
+            Ok(())
+        },
+        |result| match result {
+            Ok(()) => eprintln!("PROTEA_DESKTOP_TRASH_OK"),
+            Err(error) => eprintln!("PROTEA_DESKTOP_TRASH_FAILED {error}"),
+        },
+    );
+}
