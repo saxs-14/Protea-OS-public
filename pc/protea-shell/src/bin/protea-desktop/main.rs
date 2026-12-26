@@ -244,6 +244,9 @@ fn main() -> glib::ExitCode {
                 run_pin_self_test(QEMU_TEST_PIN);
                 run_broker_self_test();
                 run_mode_self_test();
+                run_look_self_test();
+                run_trash_self_test();
+                run_loadshedding_self_test();
                 glib::ControlFlow::Break
             });
             // A few seconds after the scripted sign-in: start the real
