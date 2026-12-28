@@ -301,7 +301,7 @@ Do not attempt all device ports, a custom AOSP image, and a commercial streaming
 
 When work begins:
 
-1. Read this document and the root README, then read any CLAUDE.md, AGENTS.md, contribution guide, architecture documents, and relevant package manifests.
+1. Read this document and the root README, then read any contribution guide, architecture documents, and relevant package manifests.
 2. Inspect the actual repository tree and Git status. Identify the real default branch and do not assume branch names or paths.
 3. Summarise existing components, implementation status, tests, constraints, and the smallest safe next task.
 4. Follow repository-specific instructions unless they conflict with safety/scope rules here.
